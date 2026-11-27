@@ -68,7 +68,7 @@ const MEDIA_ATTRS = [
   "content",
 ];
 
-const TAG_RE = /<(?<tag>video|source|iframe|embed|object|meta|link|a)\b(?<attrs>[^>]*)>/gi;
+const TAG_RE = /<(?<closing>\/?)(?<tag>video|source|iframe|embed|object|meta|link|a|figure|figcaption)(?=[\s/>])(?<attrs>(?:"[^"]*"|'[^']*'|[^"'<>])*)>/gi;
 const ANCHOR_RE = /<a\b(?<attrs>[^>]*)>/gi;
 const ATTR_RE = /([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const ABSOLUTE_VIDEO_RE = new RegExp(
@@ -293,8 +293,11 @@ export function extractVideoUrls(html, pageUrl) {
   const deduped = new Map();
 
   for (const candidate of candidates) {
-    if (!deduped.has(candidate.url)) {
+    const existing = deduped.get(candidate.url);
+    if (!existing) {
       deduped.set(candidate.url, candidate);
+    } else if (!existing.title && candidate.title) {
+      existing.title = candidate.title;
     }
   }
 
@@ -315,7 +318,12 @@ export async function extractPageVideos(html, pageUrl, fetchImpl = fetch) {
         : extractVideoUrls(page.html, page.pageUrl).filter((result) => result.kind !== "embed" && result.url !== page.pageUrl);
       if (!media.length) continue;
       resolved.add(item.url);
-      candidates.push(...media.map((result) => ({ ...result, sourcePage: page.pageUrl })));
+      const title = media.length === 1 ? item.title : "";
+      candidates.push(...media.map((result) => ({
+        ...result,
+        sourcePage: page.pageUrl,
+        ...(!result.title && title ? { title } : {}),
+      })));
     } catch { /* Keep the original embed link if its player cannot be inspected. */ }
   }
   return dedupeCandidates(candidates.filter((item) => !resolved.has(item.url)));
@@ -333,18 +341,21 @@ function extractDirectoryLinks(html, pageUrl) {
     if (!raw || !target || seen.has(target)) continue;
     const parsed = new URL(target);
     if (parsed.origin !== new URL(pageUrl).origin || !/^\/go\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(parsed.pathname)) continue;
-    // The signed token's filename identifies file rows; it never supplies a guessed media URL.
+    let fileName;
+    // The signed token identifies and labels the file row. The player supplies the media URL.
     try {
       const token = parsed.pathname.slice(4).split('.')[0].replaceAll('-', '+').replaceAll('_', '/');
       const bytes = Uint8Array.from(atob(token.padEnd(Math.ceil(token.length / 4) * 4, '=')), (character) => character.charCodeAt(0));
       const metadata = JSON.parse(new TextDecoder().decode(bytes));
       if (typeof metadata.n !== 'string' || !VIDEO_EXTENSIONS.some((extension) => metadata.n.toLowerCase().endsWith(`.${extension}`))) continue;
+      fileName = metadata.n;
     } catch { continue; }
     const content = html.slice(row.index, rows[index + 1]?.index || Math.min(html.length, row.index + 65536));
     const imageAttrs = content.match(/<img\b([^>]*)>/i)?.[1];
     const thumbnailUrl = imageAttrs ? normalizeThumbnailUrl(parseAttrs(imageAttrs).src, pageUrl) : '';
     seen.add(target);
-    links.push({ url: target, thumbnailUrl });
+    const title = normalizeVideoTitle(attrs['data-title']) || normalizeVideoTitle(fileName);
+    links.push({ url: target, thumbnailUrl, title });
   }
   return links;
 }
@@ -358,9 +369,11 @@ async function extractDirectoryVideos(links, fetchImpl) {
         const page = await fetchNavigationPage(link.url, fetchImpl, true);
         const media = page.directMedia ? [{ url: page.pageUrl, kind: kindForUrl(page.pageUrl), source: "Directory player" }]
           : extractVideoUrls(page.html, page.pageUrl).filter((item) => item.kind !== "embed" && item.url !== page.pageUrl);
+        const title = media.length === 1 ? link.title : "";
         results[index] = media.map((item) => ({
           ...item, sourcePage: page.pageUrl,
           ...(!item.thumbnailUrl && link.thumbnailUrl ? { thumbnailUrl: link.thumbnailUrl } : {}),
+          ...(!item.title && title ? { title } : {}),
         }));
       } catch { /* Other public file rows remain usable when one link has expired. */ }
     }
@@ -532,10 +545,12 @@ function extractGofileVideoCandidates(payload, pageUrl) {
       return;
     }
 
+    const title = normalizeVideoTitle(item.title) || normalizeVideoTitle(name);
     candidates.push({
       url,
       kind: kindForUrl(url),
       source: "Gofile API",
+      ...(title ? { title } : {}),
       ...(findThumbnailUrl(item, pageUrl) ? { thumbnailUrl: findThumbnailUrl(item, pageUrl) } : {}),
     });
   }
@@ -766,11 +781,13 @@ function dedupeCandidates(candidates) {
     }
 
     const existing = deduped.get(candidate.url);
+    const title = existing.title || candidate.title;
     deduped.set(candidate.url, {
       ...existing,
       ...Object.fromEntries(
         Object.entries(candidate).filter(([, value]) => value && value !== ""),
       ),
+      ...(title ? { title } : {}),
     });
   }
 
@@ -808,9 +825,32 @@ function removeLowerPriorityThumbnailDuplicates(candidates) {
 
 function extractFromTags(html, pageUrl) {
   const candidates = [];
+  const figures = [];
+  let video = null;
 
   for (const match of html.matchAll(TAG_RE)) {
     const tag = match.groups.tag.toLowerCase();
+    const closing = Boolean(match.groups.closing);
+    const figure = figures.at(-1);
+    if (tag === "figure") {
+      if (closing) {
+        figures.pop();
+        applyFigureTitle(figure);
+      } else {
+        if (figure) figure.hasNestedFigure = true;
+        figures.push({ captionCount: 0, captionStart: null, playerCount: 0, candidates: [] });
+      }
+      continue;
+    }
+    if (tag === "figcaption") {
+      if (figure) readFigureCaption(figure, closing, match, html);
+      continue;
+    }
+    if (closing) {
+      if (tag === "video") video = null;
+      continue;
+    }
+
     const attrs = parseAttrs(match.groups.attrs || "");
     const type = (attrs.type || "").toLowerCase();
     const thumbnailUrl =
@@ -820,6 +860,14 @@ function extractFromTags(html, pageUrl) {
       (tag === "source" &&
         (type.startsWith("video/") || type.includes("mpegurl") || type === ""));
     const isEmbedTag = ["iframe", "embed", "object"].includes(tag);
+    const isPlayer = tag === "video" || isEmbedTag;
+    const ownTitle = normalizeVideoTitle(attrs["data-video-title"]) ||
+      (isPlayer || tag === "source" ? normalizeVideoTitle(attrs["data-title"]) : "") ||
+      (tag === "video" || tag === "source" ? normalizeVideoTitle(attrs.title) : "");
+    if (tag === "video") video = { title: ownTitle, figure };
+    const containingVideo = tag === "source" && video && video.figure === figure ? video : null;
+    const title = ownTitle || containingVideo?.title;
+    if (isPlayer && figure) figure.playerCount += 1;
 
     for (const attr of MEDIA_ATTRS) {
       const value = attrs[attr];
@@ -834,12 +882,15 @@ function extractFromTags(html, pageUrl) {
         isDirectMediaTag ||
         (isEmbedTag && ["src", "data", "data-src", "data-url"].includes(attr))
       ) {
-        candidates.push({
+        const candidate = {
           url: normalized,
           kind: isVideoFile(normalized) ? kindForUrl(normalized) : "embed",
           source: `<${tag}> ${attr}`,
           ...(thumbnailUrl ? { thumbnailUrl } : {}),
-        });
+          ...(title ? { title } : {}),
+        };
+        if (figure && (isPlayer || containingVideo)) figure.candidates.push(candidate);
+        candidates.push(candidate);
       }
     }
   }
@@ -847,13 +898,32 @@ function extractFromTags(html, pageUrl) {
   return candidates;
 }
 
-function extractFromJson(value, pageUrl, source) {
-  const candidates = [];
-  const seen = new Set();
-  visitJson(value, "", "");
-  return candidates;
+function readFigureCaption(figure, closing, match, html) {
+  if (!closing) {
+    figure.captionCount += 1;
+    figure.captionStart = match.index + match[0].length;
+  } else if (figure.captionStart !== null) {
+    const text = html.slice(figure.captionStart, match.index).replace(/<[^>]*>/g, "");
+    figure.title = normalizeVideoTitle(decodeHtmlEntities(text));
+    figure.captionStart = null;
+  }
+}
 
-  function visitJson(item, inheritedThumbnailUrl, inheritedLandingPage, key = "") {
+function applyFigureTitle(figure) {
+  if (!figure?.title || figure.hasNestedFigure || figure.captionCount !== 1 || figure.playerCount !== 1) return;
+  for (const candidate of figure.candidates) candidate.title ??= figure.title;
+}
+
+function normalizeVideoTitle(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+}
+
+function extractFromJson(value, pageUrl, source) {
+  const candidates = new Map();
+  visitJson(value, "", "");
+  return [...candidates.values()];
+
+  function visitJson(item, inheritedThumbnailUrl, inheritedLandingPage, key = "", inheritedTitle = "") {
     if (typeof item === "string") {
       if (!isMediaUrlValue(item, key)) {
         return;
@@ -863,14 +933,18 @@ function extractFromJson(value, pageUrl, source) {
       if (
         normalized &&
         isVideoFile(normalized) &&
-        !shouldIgnoreExtractedVideoUrl(normalized) &&
-        !seen.has(normalized)
+        !shouldIgnoreExtractedVideoUrl(normalized)
       ) {
-        seen.add(normalized);
-        candidates.push({
+        const existing = candidates.get(normalized);
+        if (existing) {
+          if (!existing.title && inheritedTitle) existing.title = inheritedTitle;
+          return;
+        }
+        candidates.set(normalized, {
           url: normalized,
           kind: kindForUrl(normalized),
           source,
+          ...(inheritedTitle ? { title: inheritedTitle } : {}),
           ...(inheritedThumbnailUrl
             ? { thumbnailUrl: inheritedThumbnailUrl }
             : {}),
@@ -882,7 +956,7 @@ function extractFromJson(value, pageUrl, source) {
 
     if (Array.isArray(item)) {
       item.forEach((child) =>
-        visitJson(child, inheritedThumbnailUrl, inheritedLandingPage, key),
+        visitJson(child, inheritedThumbnailUrl, inheritedLandingPage, key, inheritedTitle),
       );
       return;
     }
@@ -893,9 +967,12 @@ function extractFromJson(value, pageUrl, source) {
         typeof item.landingPage === "string"
           ? item.landingPage
           : inheritedLandingPage;
-      Object.entries(item).forEach(([childKey, child]) =>
-        visitJson(child, thumbnailUrl, landingPage, childKey),
-      );
+      const title = normalizeVideoTitle(item.title) || normalizeVideoTitle(item.videoTitle) || inheritedTitle;
+      for (const [childKey, child] of Object.entries(item)) {
+        // A video's alternate formats share its title. Other nested records have their own metadata.
+        const belongsToVideo = typeof child === "string" || /^(?:sources|formats|renditions)$/i.test(childKey);
+        visitJson(child, thumbnailUrl, landingPage, childKey, belongsToVideo ? title : "");
+      }
     }
   }
 }
@@ -903,7 +980,7 @@ function extractFromJson(value, pageUrl, source) {
 function isMediaUrlValue(value, key) {
   // Provider metadata often contains names such as "movie.mp4". Resolving
   // these against the share page invents a file URL that does not exist.
-  if (/^(?:name|title|description|(?:original)?file_?name|original_?name)$/i.test(key)) {
+  if (/^(?:name|(?:video)?title|description|(?:original)?file_?name|original_?name)$/i.test(key)) {
     return false;
   }
 

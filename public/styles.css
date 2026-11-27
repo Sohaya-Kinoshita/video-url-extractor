@@ -259,6 +259,13 @@ h2 {
   min-width: 0;
 }
 
+.result-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .url-text {
   display: block;
   overflow: hidden;

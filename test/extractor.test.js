@@ -247,6 +247,7 @@ describe("extractKnownProviderUrls", () => {
       url: "https://media.example.com/movie/playlist.m3u8",
       kind: "hls",
       source: "Vilolo media API",
+      title: "Another video.mp4",
       thumbnailUrl: "https://media.example.com/movie/cover.jpg",
     }]);
   });
@@ -257,7 +258,9 @@ describe("extractKnownProviderUrls", () => {
       async () => Response.json({
         code: 0,
         data: {
+          title: "動画のタイトル",
           fileUrl: "movie.mp4?token=abc&expires=123",
+          sources: [{ src: "https://media.example.com/alternate.mp4" }],
           videos: ["https://media.example.com/direct.mp4", "/media/root.mp4"],
           files: [{ src: "../media/relative.mp4" }],
         },
@@ -266,11 +269,13 @@ describe("extractKnownProviderUrls", () => {
 
     assert.deepEqual(results.map((item) => item.url), [
       "https://video.twimg-image.com/movie.mp4?token=abc&expires=123",
+      "https://media.example.com/alternate.mp4",
       "https://media.example.com/direct.mp4",
       "https://video.twimg-image.com/media/root.mp4",
       "https://video.twimg-image.com/media/relative.mp4",
     ]);
     assert.ok(results.every((item) => item.kind === "file"));
+    assert.deepEqual(results.map((item) => item.title), ["動画のタイトル", "動画のタイトル", undefined, undefined, undefined]);
   });
 
   it("extracts public Gofile video links from folder contents", async () => {
@@ -343,12 +348,14 @@ describe("extractKnownProviderUrls", () => {
         url: "https://store1.gofile.io/download/direct-video",
         kind: "file",
         source: "Gofile API",
+        title: "movie without extension",
         thumbnailUrl: "https://store1.gofile.io/thumbs/direct-video.webp",
       },
       {
         url: "https://store1.gofile.io/download/nested-file",
         kind: "file",
         source: "Gofile API",
+        title: "nested.mov",
       },
     ]);
   });
@@ -659,6 +666,7 @@ describe("extractKnownProviderUrls", () => {
         url: "https://vid.fun800.click/related-page-1/playlist.m3u8",
         kind: "hls",
         source: "Vilolo related API",
+        title: "related-page-1.mp4",
         thumbnailUrl: "https://vid.fun800.click/related-page-1/thumbnail.jpg",
         sourcePage: "https://cdn4.mvfile.com/A1VIjM",
       },
@@ -666,6 +674,7 @@ describe("extractKnownProviderUrls", () => {
         url: "https://vid.fun800.click/related-page-2/playlist.m3u8",
         kind: "hls",
         source: "Vilolo related API",
+        title: "related-page-2.mp4",
         thumbnailUrl: "https://vid.fun800.click/related-page-2/thumbnail.jpg",
         sourcePage: "https://cdn4.mvfile.com/B2VIjM",
       },

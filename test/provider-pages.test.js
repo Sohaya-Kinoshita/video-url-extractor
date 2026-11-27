@@ -64,6 +64,7 @@ it('resolves signed file rows through public HTML players, keeping thumbnails an
   });
   assert.equal(calls.length, 4);
   assert.equal(results.length, 2);
+  assert.deepEqual(results.map((item) => item.title), ['video1.mp4', 'video2.mov']);
   assert.ok(results.every((item) => new URL(item.url).hostname === 'cdn.example'));
   assert.ok(results.every((item) => item.thumbnailUrl === 'https://directory.example/thumb.jpg'));
   assert.ok(results.every((item) => item.sourcePage.startsWith('https://directory.example/lp/')));
@@ -77,6 +78,7 @@ it('accepts a real media redirect without reading video bytes', async () => {
   });
   assert.equal(canceled, true);
   assert.equal(results[0].url, 'https://cdn.example/real.mp4?token=a%2Bb');
+  assert.equal(results[0].title, 'movie.mp4');
 });
 
 it('rejects private redirect targets before contacting them', async () => {

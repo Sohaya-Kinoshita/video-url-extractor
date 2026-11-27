@@ -94,6 +94,22 @@ it('starts one extraction for each URL pasted from the field or clipboard button
   assert.deepEqual(view.extracted, [{ url: 'https://page.example/native' }, { url: 'https://page.example/button' }]);
 });
 
+it('displays a known video title as text above its URL and leaves untitled URLs visible', async () => {
+  const title = '夏の動画 <予告編>';
+  const view = page('extract', [{ ...items[0], title }, items[1], { ...items[2], title: '  ' }], {}, { results: [] }, 'https://page.example/watch');
+  await view.document.querySelector('#paste-button').events.get('click')();
+
+  const results = view.document.querySelector('#results');
+  const [titled, untitled, blankTitle] = results.children;
+  const [titleElement, urlElement] = titled.children[0].children;
+  assert.equal(titleElement.className, 'result-title');
+  assert.equal(titleElement.textContent, title);
+  assert.equal(urlElement.textContent, items[0].url);
+  assert.equal(untitled.children[0].children[0].textContent, items[1].url);
+  assert.equal(blankTitle.children[0].children[0].textContent, items[2].url);
+  assert.equal(results.querySelectorAll('.result-title').length, 1);
+});
+
 it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {
   const view = page('extract', items, checks);
   await view.document.querySelector('#check-results').events.get('click')();

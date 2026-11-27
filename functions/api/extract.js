@@ -93,9 +93,11 @@ function dedupeResults(results) {
     }
 
     const existing = deduped.get(result.url);
-    if (!existing.thumbnailUrl && result.thumbnailUrl) {
-      deduped.set(result.url, { ...existing, thumbnailUrl: result.thumbnailUrl });
-    }
+    deduped.set(result.url, {
+      ...existing,
+      ...(!existing.title && result.title ? { title: result.title } : {}),
+      ...(!existing.thumbnailUrl && result.thumbnailUrl ? { thumbnailUrl: result.thumbnailUrl } : {}),
+    });
   }
 
   return [...deduped.values()];

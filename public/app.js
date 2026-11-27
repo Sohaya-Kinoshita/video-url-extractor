@@ -116,6 +116,14 @@ function renderResults(results) {
     }
 
     const content = document.createElement("div");
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    if (title) {
+      const titleText = document.createElement("h3");
+      titleText.className = "result-title";
+      titleText.textContent = title;
+      content.append(titleText);
+    }
+
     const urlText = document.createElement("span");
     urlText.className = "url-text";
     urlText.textContent = formatUrlForDisplay(item.url);

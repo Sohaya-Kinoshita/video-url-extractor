@@ -50,7 +50,6 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
   let temporary = initialTemporary || { inputUrl: 'https://page.example/watch', results: structuredClone(items) };
   const calls = [];
   const extracted = [];
-  const opened = [];
   const storage = {
     api: async (path, options) => {
       calls.push(path);
@@ -65,7 +64,6 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
     saveTemporaryExtraction: (value) => { temporary = structuredClone(value); },
     readSavedVideos: async () => ({ items: structuredClone(items), cursor: null }),
     localImportNeeded: () => false,
-    openOriginalUrl: (url) => opened.push(url),
   };
   const context = createContext({ window: { videoUrlStorage: storage }, document, URL, URLSearchParams,
     location: { search: '' }, navigator: { clipboard: { readText: async () => clipboardText } }, setTimeout });
@@ -73,7 +71,7 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
   for (const file of ['video-actions.js', kind === 'saved' ? 'saved.js' : 'app.js']) {
     runInContext(readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8'), context);
   }
-  return { document, calls, extracted, opened, temporary: () => temporary };
+  return { document, calls, extracted, temporary: () => temporary };
 }
 const items = ['dead', 'available', 'unknown'].map((name) => ({ url: `https://media.example/${name}.mp4`, kind: 'file' }));
 const checks = Object.fromEntries(items.map((item, i) => [item.url, ['dead', 'available', 'unknown'][i]]));
@@ -96,16 +94,6 @@ it('starts one extraction for each URL pasted from the field or clipboard button
   assert.deepEqual(view.extracted, [{ url: 'https://page.example/native' }, { url: 'https://page.example/button' }]);
 });
 
-it('opens a displayed random result using its original playback URL', async () => {
-  const playlist = { url: 'https://media.example/live.m3u8?token=a%2Bb', kind: 'hls' };
-  const view = page('extract', [items[0], playlist], { ...checks, [playlist.url]: 'unknown' });
-  await view.document.querySelector('#check-results').events.get('click')();
-  const button = view.document.querySelector('#open-random');
-  assert.equal(button.disabled, false);
-  button.events.get('click')();
-  assert.deepEqual(view.opened, [playlist.url]);
-});
-
 it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {
   const view = page('extract', items, checks);
   await view.document.querySelector('#check-results').events.get('click')();
@@ -124,7 +112,6 @@ it('shows an empty state when every extraction result is dead', async () => {
   assert.equal(results.className, 'results empty');
   assert.equal(results.children[0].textContent, 'リンク切れの動画をすべて非表示にしました。');
   assert.equal(view.document.querySelector('#result-count').textContent, '0件（リンク切れ1件を非表示）');
-  assert.equal(view.document.querySelector('#open-random').disabled, true);
 });
 
 it('keeps dead saved videos visible and never calls a delete API', async () => {

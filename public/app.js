@@ -2,7 +2,6 @@ const form = document.querySelector("#extract-form");
 const urlInput = document.querySelector("#page-url");
 const pasteButton = document.querySelector("#paste-button");
 const submitButton = document.querySelector("#submit-button");
-const randomButton = document.querySelector("#open-random");
 const statusEl = document.querySelector("#status");
 const resultsEl = document.querySelector("#results");
 const countEl = document.querySelector("#result-count");
@@ -37,14 +36,6 @@ urlInput.addEventListener("paste", (event) => {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   return extract();
-});
-
-randomButton.addEventListener("click", () => {
-  const candidates = currentResults.filter(isVisibleResult);
-  if (candidates.length) {
-    const { url } = candidates[Math.floor(Math.random() * candidates.length)];
-    window.videoUrlStorage.openOriginalUrl(url);
-  }
 });
 
 function pasteUrl(text) {
@@ -100,7 +91,7 @@ async function extract() {
 
 function renderResults(results) {
   currentResults = results;
-  const visibleResults = results.filter(isVisibleResult);
+  const visibleResults = results.filter((item) => item.linkCheck?.status !== "dead");
   updateResultCount(results.length, visibleResults.length);
   resultsEl.innerHTML = "";
 
@@ -212,14 +203,9 @@ function renderResults(results) {
   }
 }
 
-function isVisibleResult(item) {
-  return item.linkCheck?.status !== "dead";
-}
-
 function updateResultCount(totalCount, visibleCount) {
   const hiddenCount = totalCount - visibleCount;
   countEl.textContent = `${visibleCount}件${hiddenCount ? `（リンク切れ${hiddenCount}件を非表示）` : ''}`;
-  randomButton.disabled = visibleCount === 0;
 }
 
 function createThumbnail(src) {

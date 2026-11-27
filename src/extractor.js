@@ -276,7 +276,7 @@ async function fetchNavigationPage(url, fetchImpl, allowMedia) {
   }
   const substitutedArticle = new URL(pageUrl).pathname.startsWith('/article/') && /https:\/\/news\.wokao\.win\/style\.css/i.test(html);
   if (substitutedArticle || /<form\b[^>]*action=["']\/?__pow["']/i.test(html) || /cf-chl-|challenge-platform\//i.test(html)) {
-    throw httpError("このサイトはブラウザ確認が必要です。Safariで動画を再生し、「ブラウザから取り込む」を使ってください。", 422);
+    throw httpError("このサイトはブラウザ確認が必要なため、自動探索できませんでした。", 422);
   }
 
   return {

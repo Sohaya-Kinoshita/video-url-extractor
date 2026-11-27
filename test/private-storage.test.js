@@ -6,9 +6,9 @@ import { onRequest as middleware } from '../functions/_middleware.js';
 import { onRequest as auth } from '../functions/api/auth.js';
 import { onRequest as saved } from '../functions/api/saved.js';
 import { onRequestPost as importSaved } from '../functions/api/import.js';
-import { onRequestGet as history } from '../functions/api/history.js';
+import { onRequestGet as historyGet, onRequestPatch as historyPatch } from '../functions/api/history.js';
+import { onRequestPost as checkLink } from '../functions/api/check-link.js';
 import { onRequestPost as extract } from '../functions/api/extract.js';
-import { onRequestPost as capture } from '../functions/api/capture.js';
 
 const origin = 'https://extractor.example.com';
 const password = 'test-only-random-password-0123456789';
@@ -21,7 +21,7 @@ async function fixture(t) {
     const req = new Request(origin + path, { method,
       headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...extra },
       body: body === undefined ? undefined : JSON.stringify(body) });
-    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': history, '/api/extract': extract, '/api/capture': capture }[new URL(req.url).pathname];
+    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': method === 'PATCH' ? historyPatch : historyGet, '/api/check-link': checkLink, '/api/extract': extract }[new URL(req.url).pathname];
     const context = { request: req, env, next: () => handler ? handler(context) : new Response('private page') };
     return middleware(context);
   }
@@ -36,7 +36,7 @@ async function fixture(t) {
 
 it('protects all APIs and private pages; missing configuration fails closed', async (t) => {
   const f = await fixture(t);
-  for (const path of ['/api/saved', '/api/history', '/api/extract', '/api/capture', '/api/download?url=https://media.example/a.mp4']) {
+  for (const path of ['/api/saved', '/api/history', '/api/check-link', '/api/extract', '/api/download?url=https://media.example/a.mp4']) {
     assert.equal((await f.request(path)).status, 401);
   }
   for (const path of ['/', '/saved', '/saved.html', '/history', '/mp4.html?url=x']) {
@@ -46,25 +46,6 @@ it('protects all APIs and private pages; missing configuration fails closed', as
   }
   f.env.OWNER_PASSWORD_SHA256 = '';
   assert.equal((await f.request('/api/saved')).status, 503);
-});
-
-it('imports browser results with authentication, validates URLs and records history without refetching the protected page', async (t) => {
-  const f = await fixture(t);
-  await f.login();
-  t.mock.method(globalThis, 'fetch', () => { throw new Error('Capture must not refetch remote pages'); });
-  const signed = 'https://media.example/clip.m3u8?key=a%2Bb';
-  const response = await f.request('/api/capture', 'POST', { pageUrl: 'https://article.example/article/id', items: [{ url: signed }, { url: signed }] });
-  const data = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(data.historySaved, true);
-  assert.equal(data.results.length, 1);
-  assert.equal(data.results[0].url, signed);
-  assert.equal(data.results[0].kind, 'hls');
-  assert.equal((await (await f.request('/api/history')).json()).items.length, 1);
-  for (const url of ['http://127.0.0.1/x.mp4', 'javascript:alert(1)', 'https://media.example/not-video']) {
-    assert.equal((await f.request('/api/capture', 'POST', { pageUrl: 'https://article.example/article/id', items: [{ url }] })).status, 400);
-  }
-  assert.equal((await (await f.request('/api/history')).json()).items.length, 1);
 });
 
 it('logs in with a secure cookie, rejects cross-origin writes and revokes logout/rotated sessions', async (t) => {
@@ -138,7 +119,7 @@ it('records successful extractions and returns history across sessions, excludin
   const f = await fixture(t);
   await f.login();
   t.mock.method(globalThis, 'fetch', async () => new Response('<video src="https://media.example/a.mp4"></video>', { headers: { 'Content-Type': 'text/html' } }));
-  const response = await f.request('/api/extract', 'POST', { url: 'https://page.example/watch/video', scanLinkedPages: false });
+  const response = await f.request('/api/extract', 'POST', { url: 'https://page.example/watch/video' });
   const payload = await response.json();
   assert.equal(payload.historySaved, true);
   await f.request('/api/extract', 'POST', { url: 'not a URL' });
@@ -148,4 +129,54 @@ it('records successful extractions and returns history across sessions, excludin
   assert.equal(data.items[0].inputUrl, 'https://page.example/watch/video');
   assert.equal(data.items[0].count, 1);
   assert.equal(data.cursor, null);
+});
+
+it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const url = 'https://media.example/a.mp4?token=a%2Bb';
+  await f.request('/api/saved', 'POST', { url });
+  assert.equal((await f.request('/api/saved', 'PATCH', { url, starred: true })).status, 200);
+  t.mock.method(globalThis, 'fetch', async () => new Response('media', { headers: { 'Content-Type': 'video/mp4' } }));
+  assert.equal((await (await f.request('/api/check-link', 'POST', { url })).json()).check.status, 'available');
+  await f.request('/api/saved', 'POST', { url, source: 'updated' });
+  await f.request('/api/import', 'POST', { items: [{ url, savedAt: '2020-01-01T00:00:00.000Z' }] });
+  await f.login();
+  const item = (await (await f.request('/api/saved?starred=1')).json()).items[0];
+  assert.equal(item.starred, true);
+  assert.equal(item.linkCheck.status, 'available');
+  assert.equal(item.source, 'updated');
+  assert.equal((await f.request('/api/saved', 'PATCH', { url, starred: 'false' })).status, 400);
+  assert.equal((await f.request('/api/saved', 'PATCH', { url: 'https://media.example/missing.mp4', starred: true })).status, 404);
+  assert.equal((await f.request('/api/check-link', 'POST', { url: 'http://localhost/a.mp4' })).status, 400);
+  assert.equal((await f.request('/api/check-link', 'POST', { url }, { Origin: 'https://other.example' })).status, 403);
+  await f.request('/api/saved', 'PATCH', { url, starred: false });
+  assert.deepEqual((await (await f.request('/api/saved?starred=1')).json()).items, []);
+});
+
+it('stars analysis URLs across repeated history entries and paginates favorites without gaps', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const url = 'https://page.example/watch';
+  for (let i = 0; i < 60; i++) {
+    await f.env.DB.prepare('INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)')
+      .bind(url, url, 1, 1, new Date().toISOString()).run();
+    await f.request('/api/saved', 'POST', { url: `https://media.example/${i}.mp4` });
+    await f.request('/api/saved', 'PATCH', { url: `https://media.example/${i}.mp4`, starred: true });
+  }
+  assert.equal((await f.request('/api/history', 'PATCH', { url, starred: true })).status, 200);
+  await f.login();
+  for (const path of ['/api/history', '/api/saved']) {
+    const first = await (await f.request(`${path}?starred=1`)).json();
+    const second = await (await f.request(`${path}?starred=1&cursor=${encodeURIComponent(first.cursor)}`)).json();
+    assert.equal(first.items.length, 50);
+    assert.equal(second.items.length, 10);
+    assert.equal(second.cursor, null);
+    assert.ok([...first.items, ...second.items].every((item) => item.starred));
+    assert.equal(new Set([...first.items, ...second.items].map((item) => item.id || item.url)).size, 60);
+  }
+  assert.equal((await f.request('/api/history', 'PATCH', { url, starred: 'yes' })).status, 400);
+  assert.equal((await f.request('/api/history', 'PATCH', { url, starred: false }, { Origin: 'https://other.example' })).status, 403);
+  await f.request('/api/history', 'PATCH', { url, starred: false });
+  assert.deepEqual((await (await f.request('/api/history?starred=1')).json()).items, []);
 });

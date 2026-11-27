@@ -29,6 +29,11 @@
           <h2 id="saved-title">保存リスト</h2>
           <span id="saved-count" class="count">0件</span>
         </div>
+        <div class="list-tools">
+          <label><input type="checkbox" id="saved-starred" /> ★付きのみ</label>
+          <button type="button" id="check-saved">表示中のリンクを確認</button>
+        </div>
+        <p class="list-note">有効性は確認時点の応答です。アクセス制限や通信失敗は「判定不可」と表示します。</p>
         <div id="saved-results" class="results empty">
           <p>保存済みURLはありません。</p>
         </div>
@@ -43,6 +48,7 @@
 
     <script src="/storage.js"></script>
     <script src="/private.js" defer></script>
+    <script src="/video-actions.js" defer></script>
     <script src="/saved.js" defer></script>
   </body>
 </html>

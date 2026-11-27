@@ -4,15 +4,19 @@ const savedCountEl = document.querySelector("#saved-count");
 const savedStatus = document.querySelector("#saved-status");
 const savedMore = document.querySelector("#saved-more");
 const importButton = document.querySelector("#import-local");
+const starredFilter = document.querySelector('#saved-starred');
+window.videoActions.bulkCheck(document.querySelector('#check-saved'), savedResultsEl);
+starredFilter.addEventListener('change', () => loadSavedVideos(true));
 let savedItems = [];
 let savedCursor = null;
 
 async function loadSavedVideos(reset = false) {
   savedMore.disabled = true;
+  starredFilter.disabled = true;
   savedStatus.textContent = "読み込んでいます…";
   savedStatus.classList.remove("error");
   try {
-    const data = await window.videoUrlStorage.readSavedVideos(reset ? null : savedCursor);
+    const data = await window.videoUrlStorage.readSavedVideos(reset ? null : savedCursor, starredFilter.checked);
     savedItems = reset ? data.items : [...savedItems, ...data.items];
     savedCursor = data.cursor;
     renderSavedVideos(savedItems);
@@ -22,7 +26,7 @@ async function loadSavedVideos(reset = false) {
     savedStatus.textContent = error.message;
     savedStatus.classList.add("error");
     savedMore.hidden = false;
-  } finally { savedMore.disabled = false; }
+  } finally { savedMore.disabled = false; starredFilter.disabled = false; }
 }
 savedMore.addEventListener("click", () => loadSavedVideos());
 try { importButton.hidden = !window.videoUrlStorage.localImportNeeded(); } catch { importButton.hidden = true; }
@@ -47,7 +51,7 @@ function renderSavedVideos(items) {
   if (!items.length) {
     savedResultsEl.className = "results empty";
     const empty = document.createElement("p");
-    empty.textContent = "保存済みURLはありません。";
+    empty.textContent = starredFilter.checked ? '★付きの保存動画はありません。' : "保存済みURLはありません。";
     savedResultsEl.appendChild(empty);
     return;
   }
@@ -80,6 +84,13 @@ function renderSavedVideos(items) {
 
     const actions = document.createElement("div");
     actions.className = "action-group";
+    const starButton = window.videoActions.starButton(item, '/api/saved', () => {
+      if (starredFilter.checked && !item.starred) {
+        savedItems = savedItems.filter((saved) => saved.url !== item.url);
+        renderSavedVideos(savedItems);
+      }
+    });
+    const checkButton = window.videoActions.linkControls(item, meta);
 
     const openButton = createButton(item.kind === "hls" ? "MP4" : "再生", "open-button", () => {
       window.videoUrlStorage.openUrl(item.url);
@@ -112,6 +123,8 @@ function renderSavedVideos(items) {
     } else {
       actions.append(openButton, saveButton, copyButton, deleteButton);
     }
+    actions.prepend(starButton);
+    actions.append(checkButton);
     row.append(content, actions);
     savedResultsEl.appendChild(row);
   }

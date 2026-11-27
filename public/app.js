@@ -1,59 +1,70 @@
 const form = document.querySelector("#extract-form");
 const urlInput = document.querySelector("#page-url");
 const pasteButton = document.querySelector("#paste-button");
-const scanLinkedPagesInput = document.querySelector("#scan-linked-pages");
 const submitButton = document.querySelector("#submit-button");
+const randomButton = document.querySelector("#open-random");
 const statusEl = document.querySelector("#status");
 const resultsEl = document.querySelector("#results");
 const countEl = document.querySelector("#result-count");
+let currentResults = [];
+window.videoActions.bulkCheck(document.querySelector('#check-results'), resultsEl);
 
 restoreTemporaryExtraction();
-restoreBrowserCapture();
 const requestedUrl = new URLSearchParams(location.search).get("url");
 if (requestedUrl) {
   urlInput.value = requestedUrl;
   setStatus("履歴のURLを入力しました。「探索」で再取得できます。");
 }
 
-async function restoreBrowserCapture() {
-  let raw;
-  try { raw = sessionStorage.getItem('video-url-extractor:pending-capture'); } catch { return; }
-  if (!raw) return;
-  setLoading(true);
-  setStatus('ブラウザから動画URLを取り込んでいます…');
-  try {
-    const payload = await window.videoUrlStorage.api('/api/capture', { method: 'POST', body: JSON.parse(raw) });
-    renderResults(payload.results);
-    urlInput.value = payload.pageUrl;
-    scanLinkedPagesInput.checked = false;
-    window.videoUrlStorage.saveTemporaryExtraction({ inputUrl: payload.pageUrl, ...payload, scanLinkedPages: false });
-    sessionStorage.removeItem('video-url-extractor:pending-capture');
-    setStatus(`ブラウザから${payload.count}件を取り込みました。保存する動画は「記憶」を押してください。`);
-    if (!payload.historySaved) setStatus(`${statusEl.textContent} 履歴の保存に失敗しました。`, true);
-  } catch (error) {
-    if (error.status >= 400 && error.status < 500 && error.status !== 401) sessionStorage.removeItem('video-url-extractor:pending-capture');
-    setStatus(error.message || '取り込みに失敗しました。', true);
-  }
-  finally { setLoading(false); }
-}
-
 pasteButton.addEventListener("click", async () => {
+  let text;
   try {
-    const text = await navigator.clipboard.readText();
-    urlInput.value = text.trim();
-    urlInput.focus();
-    setStatus("クリップボードから貼り付けました。");
+    text = await navigator.clipboard.readText();
   } catch {
-    setStatus("ブラウザの権限によりペーストできませんでした。", true);
+    if (!submitButton.disabled) setStatus("ブラウザの権限によりペーストできませんでした。", true);
+    return;
+  }
+  await pasteUrl(text);
+});
+
+urlInput.addEventListener("paste", (event) => {
+  const text = event.clipboardData?.getData("text/plain");
+  if (text === undefined) return;
+  event.preventDefault();
+  return pasteUrl(text);
+});
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  return extract();
+});
+
+randomButton.addEventListener("click", () => {
+  const candidates = currentResults.filter(isVisibleResult);
+  if (candidates.length) {
+    const { url } = candidates[Math.floor(Math.random() * candidates.length)];
+    window.videoUrlStorage.openOriginalUrl(url);
   }
 });
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
+function pasteUrl(text) {
+  if (submitButton.disabled) return;
+  const url = text.trim();
+  if (/[\r\n]/.test(url)) {
+    setStatus("URLを1件ずつ貼り付けてください。", true);
+    return;
+  }
+  urlInput.value = url;
+  urlInput.focus();
+  return extract();
+}
+
+async function extract() {
+  if (submitButton.disabled) return;
 
   const url = urlInput.value.trim();
-  if (!url) {
-    setStatus("URLを入力してください。", true);
+  if (!/^https?:\/\//i.test(url) || !urlInput.validity.valid) {
+    setStatus("http または https のURLを入力してください。", true);
     return;
   }
 
@@ -62,11 +73,9 @@ form.addEventListener("submit", async (event) => {
   renderResults([]);
 
   try {
-    const scanLinkedPages = scanLinkedPagesInput.checked;
     const payload = await window.videoUrlStorage.api("/api/extract", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: { url, scanLinkedPages },
+      body: { url },
     });
 
     const results = payload.results || [];
@@ -75,7 +84,6 @@ form.addEventListener("submit", async (event) => {
       inputUrl: url,
       pageUrl: payload.pageUrl,
       results,
-      scanLinkedPages,
       scannedPageCount: payload.scannedPageCount || 1,
       savedAt: new Date().toISOString(),
     });
@@ -88,23 +96,25 @@ form.addEventListener("submit", async (event) => {
   } finally {
     setLoading(false);
   }
-});
+}
 
 function renderResults(results) {
-  countEl.textContent = `${results.length}件`;
+  currentResults = results;
+  const visibleResults = results.filter(isVisibleResult);
+  updateResultCount(results.length, visibleResults.length);
   resultsEl.innerHTML = "";
 
-  if (!results.length) {
+  if (!visibleResults.length) {
     resultsEl.className = "results empty";
     const empty = document.createElement("p");
-    empty.textContent = "動画URLはまだ検出されていません。";
+    empty.textContent = results.length ? 'リンク切れの動画をすべて非表示にしました。' : "動画URLはまだ検出されていません。";
     resultsEl.appendChild(empty);
     return;
   }
 
   resultsEl.className = "results";
 
-  for (const item of results) {
+  for (const item of visibleResults) {
     const row = document.createElement("article");
     row.className = "result-item";
 
@@ -129,6 +139,23 @@ function renderResults(results) {
 
     const actions = document.createElement("div");
     actions.className = "action-group";
+    const checkButton = window.videoActions.linkControls(item, meta, (check) => {
+      if (currentResults !== results) return;
+      if (check.status === 'dead') {
+        row.remove();
+        updateResultCount(results.length, resultsEl.childElementCount);
+        if (!resultsEl.childElementCount) {
+          resultsEl.className = 'results empty';
+          const empty = document.createElement('p');
+          empty.textContent = 'リンク切れの動画をすべて非表示にしました。';
+          resultsEl.appendChild(empty);
+        }
+      }
+      try {
+        const temporary = window.videoUrlStorage.readTemporaryExtraction();
+        if (temporary) window.videoUrlStorage.saveTemporaryExtraction({ ...temporary, results });
+      } catch { /* Link visibility remains usable if temporary storage is full. */ }
+    });
 
     const openButton = document.createElement("button");
     openButton.type = "button";
@@ -179,9 +206,20 @@ function renderResults(results) {
     } else {
       actions.append(openButton, saveButton, rememberButton, copyButton);
     }
+    actions.append(checkButton);
     row.append(content, actions);
     resultsEl.appendChild(row);
   }
+}
+
+function isVisibleResult(item) {
+  return item.linkCheck?.status !== "dead";
+}
+
+function updateResultCount(totalCount, visibleCount) {
+  const hiddenCount = totalCount - visibleCount;
+  countEl.textContent = `${visibleCount}件${hiddenCount ? `（リンク切れ${hiddenCount}件を非表示）` : ''}`;
+  randomButton.disabled = visibleCount === 0;
 }
 
 function createThumbnail(src) {
@@ -219,6 +257,7 @@ function setStatus(message, isError = false) {
 function setLoading(isLoading) {
   submitButton.disabled = isLoading;
   pasteButton.disabled = isLoading;
+  urlInput.readOnly = isLoading;
   submitButton.textContent = isLoading ? "探索中..." : "探索";
 }
 
@@ -236,7 +275,6 @@ function restoreTemporaryExtraction() {
   }
 
   urlInput.value = temporaryExtraction.inputUrl || "";
-  scanLinkedPagesInput.checked = temporaryExtraction.scanLinkedPages !== false;
   renderResults(temporaryExtraction.results);
   setStatus(
     buildExtractedMessage(

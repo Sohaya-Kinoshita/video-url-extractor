@@ -29,8 +29,11 @@
     return payload;
   }
 
-  function readSavedVideos(cursor) {
-    return api(`/api/saved${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+  function readSavedVideos(cursor, starred = false) {
+    const params = new URLSearchParams();
+    if (cursor) params.set('cursor', cursor);
+    if (starred) params.set('starred', '1');
+    return api(`/api/saved?${params}`);
   }
 
   async function saveVideoUrl(item) {

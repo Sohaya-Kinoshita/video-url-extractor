@@ -126,7 +126,7 @@ it('shares one request budget across linked pages and directory redirects and re
     return new Response(`<video src="https://media.example/${calls}.mp4"></video>`, { headers: { 'Content-Type': 'text/html' } });
   });
   const response = await onRequestPost({ request: new Request('https://tool.example/api/extract', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://directory.example/d/1234', scanLinkedPages: true }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://directory.example/d/1234' }),
   }) });
   const payload = await response.json();
   assert.equal(response.status, 200);

@@ -18,13 +18,20 @@
 .page-footer { display: flex; flex-direction: column; align-items: flex-end; gap: 16px; margin-top: auto; padding-top: 24px; }
 .page-footer .last-updated { margin: 0; }
 .load-more { margin-top: 16px; }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 22px; }
+.history-actions { display: flex; align-items: center; gap: 8px; }
+.list-tools label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.list-tools input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
+.list-tools button { min-height: 44px; padding: 0 12px; }
+.list-note { margin: 0; padding: 0 22px 16px; color: var(--muted); font-size: 0.8rem; }
+button.star-button { background: #fff8dd; color: #785600; border: 1px solid #d8bd65; font-size: 1.3rem; padding: 0 12px; }
+button.star-button:hover { background: #ffedaa; }
+button.star-button[aria-pressed="true"] { background: #ffdf71; color: #5d4000; }
+.link-status--available { color: #116544; background: #e5f6ed; }
+.link-status--dead { color: var(--error); background: #ffefec; }
+.link-status--unknown { color: #795500; background: #fff7db; }
 .login-shell { max-width: 640px; }
 #login-form { display: grid; gap: 14px; }
-.capture-help { margin-top: 16px; color: var(--muted); font-size: 0.9rem; line-height: 1.7; }
-.capture-help summary { cursor: pointer; color: var(--accent-strong); font-weight: 700; }
-.capture-help p { margin-top: 12px; }
-.capture-help ol { padding-left: 24px; }
-#capture-confirm { margin: 12px 12px 12px 0; }
 
 * {
   box-sizing: border-box;
@@ -135,16 +142,6 @@ h1 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 10px;
-}
-
-.checkbox-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 700;
 }
 
 input {
@@ -258,9 +255,15 @@ h2 {
   border-bottom: 0;
 }
 
+.result-item > div:first-of-type {
+  min-width: 0;
+}
+
 .url-text {
   display: block;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 0.9rem;
@@ -310,7 +313,7 @@ h2 {
 
 .action-group {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   min-width: 328px;
 }

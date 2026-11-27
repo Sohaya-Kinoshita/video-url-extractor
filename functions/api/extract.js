@@ -19,10 +19,7 @@ export async function onRequestPost({ request, env }) {
     const primaryResults = (await extractPageVideos(html, pageUrl, budget.fetch))
       .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
 
-    const linkedPageResults =
-      body.scanLinkedPages === false
-        ? []
-        : await extractLinkedPageResults(html, pageUrl, budget.fetch);
+    const linkedPageResults = await extractLinkedPageResults(html, pageUrl, budget.fetch);
     const results = dedupeResults([...primaryResults, ...linkedPageResults]);
     const scannedPageCount = Math.max(1, budget.scannedPages);
 

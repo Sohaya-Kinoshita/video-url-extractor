@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createContext, runInContext } from 'node:vm';
+import { it } from 'node:test';
+
+// Minimal DOM for exercising the actual page scripts and their async actions.
+class Element {
+  constructor() {
+    this.children = [];
+    this.events = new Map();
+    this.attributes = new Map();
+    this.className = '';
+    this.disabled = false;
+    this.classList = {
+      add: (value) => { this.className += ` ${value}`; },
+      remove: (value) => { this.className = this.className.split(' ').filter((part) => part !== value).join(' '); },
+      toggle: () => {},
+    };
+  }
+  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
+  prepend(node) { node.parent = this; this.children.unshift(node); }
+  appendChild(node) { this.append(node); }
+  remove() { this.parent.children = this.parent.children.filter((node) => node !== this); this.parent = null; }
+  set innerHTML(value) { assert.equal(value, ''); for (const node of this.children) node.parent = null; this.children = []; }
+  get childElementCount() { return this.children.length; }
+  get isConnected() { return this.connected || !!this.parent?.isConnected; }
+  addEventListener(name, handler) { this.events.set(name, handler); }
+  focus() {}
+  setAttribute(name, value) { this.attributes.set(name, value); }
+  getAttribute(name) { return this.attributes.get(name); }
+  querySelectorAll(selector) {
+    const found = [];
+    for (const child of this.children) {
+      if (child.className.split(' ').includes(selector.slice(1))) found.push(child);
+      found.push(...child.querySelectorAll(selector));
+    }
+    return found;
+  }
+}
+
+function page(kind, items, checks, initialTemporary, clipboardText) {
+  const elements = new Map();
+  const document = {
+    createElement: () => new Element(),
+    querySelector: (selector) => {
+      if (!elements.has(selector)) { const element = new Element(); element.connected = true; elements.set(selector, element); }
+      return elements.get(selector);
+    },
+  };
+  let temporary = initialTemporary || { inputUrl: 'https://page.example/watch', results: structuredClone(items) };
+  const calls = [];
+  const extracted = [];
+  const opened = [];
+  const storage = {
+    api: async (path, options) => {
+      calls.push(path);
+      if (path === '/api/extract') {
+        extracted.push(structuredClone(options.body));
+        return { pageUrl: options.body.url, results: structuredClone(items), historySaved: true };
+      }
+      assert.equal(path, '/api/check-link', 'Visibility must not delete or change saved videos');
+      return { check: { status: checks[options.body.url], checkedAt: new Date().toISOString() } };
+    },
+    readTemporaryExtraction: () => structuredClone(temporary),
+    saveTemporaryExtraction: (value) => { temporary = structuredClone(value); },
+    readSavedVideos: async () => ({ items: structuredClone(items), cursor: null }),
+    localImportNeeded: () => false,
+    openOriginalUrl: (url) => opened.push(url),
+  };
+  const context = createContext({ window: { videoUrlStorage: storage }, document, URL, URLSearchParams,
+    location: { search: '' }, navigator: { clipboard: { readText: async () => clipboardText } }, setTimeout });
+  document.querySelector('#page-url').validity = { valid: true };
+  for (const file of ['video-actions.js', kind === 'saved' ? 'saved.js' : 'app.js']) {
+    runInContext(readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8'), context);
+  }
+  return { document, calls, extracted, opened, temporary: () => temporary };
+}
+const items = ['dead', 'available', 'unknown'].map((name) => ({ url: `https://media.example/${name}.mp4`, kind: 'file' }));
+const checks = Object.fromEntries(items.map((item, i) => [item.url, ['dead', 'available', 'unknown'][i]]));
+
+it('starts one extraction for each URL pasted from the field or clipboard button', async () => {
+  const view = page('extract', [], {}, undefined, ' https://page.example/button ');
+  const input = view.document.querySelector('#page-url');
+  const form = view.document.querySelector('#extract-form');
+  let defaultPrevented = false;
+  const extraction = input.events.get('paste')({
+    clipboardData: { getData: () => '\nhttps://page.example/native\n' },
+    preventDefault() { defaultPrevented = true; },
+  });
+  assert.equal(defaultPrevented, true);
+  assert.equal(input.readOnly, true);
+  await form.events.get('submit')({ preventDefault() {} });
+  await extraction;
+  assert.equal(input.readOnly, false);
+  await view.document.querySelector('#paste-button').events.get('click')();
+  assert.deepEqual(view.extracted, [{ url: 'https://page.example/native' }, { url: 'https://page.example/button' }]);
+});
+
+it('opens a displayed random result using its original playback URL', async () => {
+  const playlist = { url: 'https://media.example/live.m3u8?token=a%2Bb', kind: 'hls' };
+  const view = page('extract', [items[0], playlist], { ...checks, [playlist.url]: 'unknown' });
+  await view.document.querySelector('#check-results').events.get('click')();
+  const button = view.document.querySelector('#open-random');
+  assert.equal(button.disabled, false);
+  button.events.get('click')();
+  assert.deepEqual(view.opened, [playlist.url]);
+});
+
+it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {
+  const view = page('extract', items, checks);
+  await view.document.querySelector('#check-results').events.get('click')();
+  assert.equal(view.calls.length, 3);
+  assert.equal(view.document.querySelector('#results').childElementCount, 2);
+  assert.equal(view.document.querySelector('#result-count').textContent, '2件（リンク切れ1件を非表示）');
+  const restored = page('extract', items, checks, view.temporary());
+  assert.equal(restored.document.querySelector('#results').childElementCount, 2);
+  assert.equal(restored.document.querySelector('#result-count').textContent, '2件（リンク切れ1件を非表示）');
+});
+
+it('shows an empty state when every extraction result is dead', async () => {
+  const view = page('extract', [items[0]], checks);
+  const results = view.document.querySelector('#results');
+  await results.querySelectorAll('.check-link-button')[0].checkLink();
+  assert.equal(results.className, 'results empty');
+  assert.equal(results.children[0].textContent, 'リンク切れの動画をすべて非表示にしました。');
+  assert.equal(view.document.querySelector('#result-count').textContent, '0件（リンク切れ1件を非表示）');
+  assert.equal(view.document.querySelector('#open-random').disabled, true);
+});
+
+it('keeps dead saved videos visible and never calls a delete API', async () => {
+  const view = page('saved', items, checks);
+  await new Promise(setImmediate);
+  await view.document.querySelector('#check-saved').events.get('click')();
+  const results = view.document.querySelector('#saved-results');
+  assert.equal(view.calls.length, 3);
+  assert.equal(results.childElementCount, 3);
+  assert.equal(results.querySelectorAll('.link-status--dead').length, 1);
+  assert.equal(view.document.querySelector('#saved-count').textContent, '3件');
+});

@@ -89,5 +89,7 @@ export function saveStatement(db, item) {
 }
 
 export function savedItem(row) {
-  return { url: row.url, kind: row.kind, source: row.source, sourcePage: row.source_page, thumbnailUrl: row.thumbnail_url, savedAt: row.saved_at };
+  return { url: row.url, kind: row.kind, source: row.source, sourcePage: row.source_page, thumbnailUrl: row.thumbnail_url, savedAt: row.saved_at,
+    starred: !!row.starred, linkCheck: row.link_checked_at ? { status: row.link_status, httpStatus: row.link_http_status,
+      message: row.link_message, checkedAt: row.link_checked_at } : null };
 }

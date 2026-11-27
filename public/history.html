@@ -21,6 +21,7 @@
       </section>
       <p id="history-status" class="status" role="status"></p>
       <section class="results-section" aria-label="抽出履歴">
+        <div class="list-tools"><label><input type="checkbox" id="history-starred" /> ★付きのみ</label></div>
         <div id="history-results" class="results empty"><p>履歴を読み込んでいます…</p></div>
       </section>
       <button id="history-more" class="load-more" type="button" hidden>さらに表示</button>
@@ -31,6 +32,7 @@
     </main>
     <script src="/storage.js"></script>
     <script src="/private.js" defer></script>
+    <script src="/video-actions.js" defer></script>
     <script src="/history.js" defer></script>
   </body>
 </html>

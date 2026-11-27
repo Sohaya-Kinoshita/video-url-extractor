@@ -18,8 +18,7 @@
         </div>
         <h1 id="page-title">Webページ内の動画URLを抽出</h1>
         <p class="lead">
-          ページURLを入力すると、HTML内の <span>.mp4</span> や <span>.m3u8</span>、
-          video/sourceタグ、埋め込みURLを検出して一覧表示します。
+          ページURLを貼り付けると探索が始まります。入力したページとそのリンク先から動画URLを探します。
         </p>
       </section>
 
@@ -39,25 +38,9 @@
             <button type="button" id="paste-button" class="paste-button">ペースト</button>
             <button type="submit" id="submit-button">探索</button>
           </div>
-          <label class="checkbox-row" for="scan-linked-pages">
-            <input id="scan-linked-pages" type="checkbox" checked />
-            <span>リンク先ページも探索</span>
-          </label>
         </form>
 
         <div id="status" class="status" role="status" aria-live="polite"></div>
-        <details class="capture-help">
-          <summary>ブラウザから取り込む（確認が必要なサイト向け）</summary>
-          <p>最初に、このページをSafariのブックマークへ追加してください。</p>
-          <ol>
-            <li>下のボタンで取り込み用URLをコピーします。</li>
-            <li>追加したブックマークを編集し、名前を「動画を取り込む」、URLをコピーした内容に変更します。</li>
-            <li>元のサイトで動画を再生してから、そのブックマークを開きます。</li>
-          </ol>
-          <p>取り込み内容を確認すると、この画面へ戻ります。ログインを求められた場合は、ログイン後に取り込みを続けます。</p>
-          <button type="button" id="copy-capture-bookmark" class="copy-button">取り込み用URLをコピー</button>
-          <p id="capture-help-status" class="status" role="status"></p>
-        </details>
       </section>
 
       <section class="results-section" aria-labelledby="results-title">
@@ -65,6 +48,11 @@
           <h2 id="results-title">抽出結果</h2>
           <span id="result-count" class="count">0件</span>
         </div>
+        <div class="list-tools">
+          <button type="button" id="open-random" disabled>ランダムで開く</button>
+          <button type="button" id="check-results">表示中のリンクを確認</button>
+        </div>
+        <p class="list-note">リンク切れと判定した動画は非表示にします。保存済みの動画は残ります。アクセス制限や通信失敗は「判定不可」として表示します。</p>
         <div id="results" class="results empty">
           <p>まだ解析結果はありません。</p>
         </div>
@@ -78,7 +66,7 @@
 
     <script src="/storage.js"></script>
     <script src="/private.js" defer></script>
+    <script src="/video-actions.js" defer></script>
     <script src="/app.js" defer></script>
-    <script type="module" src="/capture-help.js"></script>
   </body>
 </html>

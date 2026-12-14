@@ -2,66 +2,67 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090a0b" />
     <title>Video URL Extractor</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="app-shell">
-      <section class="intro" aria-labelledby="page-title">
-        <div class="page-nav">
-          <p class="eyebrow">Video URL Extractor</p>
-          <nav class="nav-group" aria-label="ページ移動">
-            <a class="nav-link" href="/saved.html">保存リストへ</a>
-            <a class="nav-link" href="/history.html">抽出履歴へ</a>
-          </nav>
-        </div>
-        <h1 id="page-title">Webページ内の動画URLを抽出</h1>
-        <p class="lead">
-          ページURLを貼り付けると探索が始まります。入力したページとそのリンク先から動画URLを探します。
-        </p>
-      </section>
+    <div class="app-shell app-shell--with-tabs">
+      <header class="site-header">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Video URL Extractor</a>
+        <nav class="site-tabs" aria-label="ページ移動">
+          <a href="/" aria-current="page"><span class="icon icon--search" aria-hidden="true"></span>探索</a>
+          <a href="/saved.html"><span class="icon icon--saved" aria-hidden="true"></span>保存リスト</a>
+          <a href="/history.html"><span class="icon icon--history" aria-hidden="true"></span>履歴</a>
+        </nav>
+      </header>
 
-      <section class="tool-panel" aria-label="抽出フォーム">
-        <form id="extract-form" class="extract-form">
-          <label for="page-url">解析するWebページURL</label>
-          <div class="input-row">
-            <input
-              id="page-url"
-              name="url"
-              type="url"
-              inputmode="url"
-              placeholder="https://example.com/video-page"
-              autocomplete="url"
-              required
-            />
-            <button type="button" id="paste-button" class="paste-button">ペースト</button>
-            <button type="submit" id="submit-button">探索</button>
+      <main class="page-content">
+        <div class="intro">
+          <h1>動画URLを抽出</h1>
+          <p class="lead">ページURLを貼り付けると、リンク先も含めて動画URLを探します。</p>
+        </div>
+
+        <section class="tool-panel" aria-label="抽出フォーム">
+          <form id="extract-form" class="extract-form">
+            <label for="page-url">ページURL</label>
+            <div class="input-row">
+              <input
+                id="page-url"
+                name="url"
+                type="url"
+                inputmode="url"
+                placeholder="https://example.com/video"
+                autocomplete="url"
+                required
+              />
+              <button type="button" id="paste-button" class="paste-button"><span class="icon icon--paste" aria-hidden="true"></span>ペースト</button>
+              <button type="submit" id="submit-button" class="primary-button">探索</button>
+            </div>
+          </form>
+          <div id="status" class="status" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="results-section" aria-labelledby="results-title">
+          <div class="results-header">
+            <h2 id="results-title">抽出結果</h2>
+            <span id="result-count" class="count">0件</span>
           </div>
-        </form>
-
-        <div id="status" class="status" role="status" aria-live="polite"></div>
-      </section>
-
-      <section class="results-section" aria-labelledby="results-title">
-        <div class="results-header">
-          <h2 id="results-title">抽出結果</h2>
-          <span id="result-count" class="count">0件</span>
-        </div>
-        <div class="list-tools">
-          <button type="button" id="check-results">表示中のリンクを確認</button>
-        </div>
-        <p class="list-note">リンク切れと判定した動画は非表示にします。保存済みの動画は残ります。アクセス制限や通信失敗は「判定不可」として表示します。</p>
-        <div id="results" class="results empty">
-          <p>まだ解析結果はありません。</p>
-        </div>
-      </section>
+          <div class="list-tools list-tools--checks">
+            <button type="button" id="check-results" class="bulk-check">表示中のリンクを確認</button>
+          </div>
+          <p class="list-note">リンク切れは非表示にします。アクセス制限や通信失敗は「判定不可」と表示します。</p>
+          <div id="results" class="results empty">
+            <p>抽出した動画URLがここに表示されます。</p>
+          </div>
+        </section>
+      </main>
 
       <footer class="page-footer">
-        <p class="last-updated">最終更新: 2026-10-24 18:59 JST</p>
         <button type="button" class="logout-button" data-logout>ログアウト</button>
       </footer>
-    </main>
+    </div>
 
     <script src="/storage.js"></script>
     <script src="/private.js" defer></script>

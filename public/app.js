@@ -279,8 +279,12 @@ function restoreTemporaryExtraction() {
 }
 
 function buildExtractedMessage(pageUrl, scannedPageCount) {
-  const pageText = scannedPageCount > 1 ? `${scannedPageCount}ページ` : "1ページ";
-  return `${formatUrlForDisplay(pageUrl)} を解析しました。探索: ${pageText}`;
+  const summary = `${scannedPageCount}ページを解析しました。`;
+  try {
+    return `${new URL(pageUrl).host} · ${summary}`;
+  } catch {
+    return summary;
+  }
 }
 
 function formatUrlForDisplay(url) {

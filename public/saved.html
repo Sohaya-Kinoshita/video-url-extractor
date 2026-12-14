@@ -2,49 +2,50 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090a0b" />
     <title>保存済み動画URL - Video URL Extractor</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="app-shell">
-      <section class="intro" aria-labelledby="page-title">
-        <div class="page-nav">
-          <p class="eyebrow">Video URL Extractor</p>
-          <nav class="nav-group" aria-label="ページ移動">
-            <a class="nav-link" href="/">抽出ページへ</a>
-            <a class="nav-link" href="/history.html">抽出履歴へ</a>
-          </nav>
-        </div>
-        <h1 id="page-title">保存済み動画URL</h1>
-        <p class="lead">
-          「記憶」した動画URLを自分専用の保存リストに保管します。同じパスワードで別の端末からも確認できます。
-        </p>
-      </section>
+    <div class="app-shell app-shell--with-tabs">
+      <header class="site-header">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>Video URL Extractor</a>
+        <nav class="site-tabs" aria-label="ページ移動">
+          <a href="/"><span class="icon icon--search" aria-hidden="true"></span>探索</a>
+          <a href="/saved.html" aria-current="page"><span class="icon icon--saved" aria-hidden="true"></span>保存リスト</a>
+          <a href="/history.html"><span class="icon icon--history" aria-hidden="true"></span>履歴</a>
+        </nav>
+      </header>
 
-      <button type="button" id="import-local" hidden>この端末の保存リストを取り込む</button>
-      <p id="saved-status" class="status" role="status" aria-live="polite"></p>
-      <section class="results-section" aria-labelledby="saved-title">
-        <div class="results-header">
-          <h2 id="saved-title">保存リスト</h2>
-          <span id="saved-count" class="count">0件</span>
+      <main class="page-content">
+        <div class="intro">
+          <h1>保存リスト</h1>
+          <p class="lead">「記憶」した動画URLを確認できます。</p>
         </div>
-        <div class="list-tools">
-          <label><input type="checkbox" id="saved-starred" /> ★付きのみ</label>
-          <button type="button" id="check-saved">表示中のリンクを確認</button>
-        </div>
-        <p class="list-note">有効性は確認時点の応答です。アクセス制限や通信失敗は「判定不可」と表示します。</p>
-        <div id="saved-results" class="results empty">
-          <p>保存済みURLはありません。</p>
-        </div>
-      </section>
-      <button type="button" id="saved-more" class="load-more" hidden>さらに表示</button>
+        <button type="button" id="import-local" class="import-button" hidden>この端末の保存リストを取り込む</button>
+        <p id="saved-status" class="status" role="status" aria-live="polite"></p>
+        <section class="results-section" aria-labelledby="saved-title">
+          <div class="results-header">
+            <h2 id="saved-title">保存済みの動画</h2>
+            <span id="saved-count" class="count">0件</span>
+          </div>
+          <div class="list-tools">
+            <label class="filter-control"><input type="checkbox" id="saved-starred" /> ★付きのみ</label>
+            <button type="button" id="check-saved" class="bulk-check">表示中のリンクを確認</button>
+          </div>
+          <p class="list-note">有効性は確認時点の応答です。アクセス制限や通信失敗は「判定不可」と表示します。</p>
+          <div id="saved-results" class="results empty">
+            <p>保存済みURLはありません。</p>
+          </div>
+        </section>
+        <button type="button" id="saved-more" class="load-more" hidden>さらに表示</button>
+      </main>
 
       <footer class="page-footer">
-        <p class="last-updated">最終更新: 2026-10-24 18:59 JST</p>
         <button type="button" class="logout-button" data-logout>ログアウト</button>
       </footer>
-    </main>
+    </div>
 
     <script src="/storage.js"></script>
     <script src="/private.js" defer></script>

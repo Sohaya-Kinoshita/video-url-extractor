@@ -161,7 +161,7 @@ function renderResults(results) {
     openButton.className = "open-button";
     openButton.textContent = item.kind === "hls" ? "MP4" : "再生";
     openButton.addEventListener("click", () => {
-      window.videoActions.openVideo(item);
+      window.videoActions.openVideo(item, false, results.indexOf(item));
     });
 
     const rememberButton = document.createElement("button");
@@ -184,7 +184,7 @@ function renderResults(results) {
     if (item.kind === "hls") saveButton.title = "変換せず元の形式で再生";
     saveButton.addEventListener("click", () => {
       if (item.kind === "hls") {
-        window.videoActions.openVideo(item, true);
+        window.videoActions.openVideo(item, true, results.indexOf(item));
         return;
       }
       window.videoUrlStorage.downloadUrl(item.url);

@@ -299,19 +299,26 @@ export function extractVideoUrls(html, pageUrl) {
   return [...deduped.values()];
 }
 
-export function extractPageTitle(html) {
+export function extractPageMetadata(html, pageUrl) {
   const head = html.split(/<body\b/i, 1)[0]
     .replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  let title = "";
+  let thumbnailUrl = "";
   for (const { groups } of head.matchAll(TAG_RE)) {
     if (groups.closing || groups.tag.toLowerCase() !== "meta") continue;
     const attrs = parseAttrs(groups.attrs);
-    if ((attrs.property || attrs.name || "").toLowerCase() === "og:title") {
-      const title = normalizePageTitle(attrs.content || "");
-      if (title) return title;
+    const property = (attrs.property || attrs.name || "").toLowerCase();
+    if (property === "og:title" && !title) title = normalizePageTitle(attrs.content || "");
+    if ((property === "og:image" || property === "og:image:secure_url") && !thumbnailUrl) {
+      const image = normalizeUrl(attrs.content, pageUrl);
+      if (image) {
+        const url = new URL(image);
+        if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) thumbnailUrl = image;
+      }
     }
   }
-  const title = head.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title\s*>/i)?.[1] || "";
-  return normalizePageTitle(decodeHtmlEntities(title));
+  const htmlTitle = head.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title\s*>/i)?.[1] || "";
+  return { title: title || normalizePageTitle(decodeHtmlEntities(htmlTitle)), thumbnailUrl };
 }
 
 function normalizePageTitle(value) {

@@ -23,9 +23,17 @@
         </div>
         <p id="history-status" class="status" role="status"></p>
         <section class="results-section" aria-labelledby="history-title">
-          <div class="history-views" aria-label="表示する履歴" role="group">
-            <button type="button" data-history-view="pages" aria-pressed="true" aria-controls="history-results">探索したページ</button>
-            <button type="button" data-history-view="opened" aria-pressed="false" aria-controls="history-results">開いた動画</button>
+          <div class="history-controls">
+            <div class="history-views" aria-label="表示する履歴" role="group">
+              <button type="button" data-history-view="pages" aria-pressed="true" aria-controls="history-results">探索したページ</button>
+              <button type="button" data-history-view="opened" aria-pressed="false" aria-controls="history-results">開いた動画</button>
+            </div>
+            <label class="history-sort">並び順
+              <select id="history-sort">
+                <option value="latest">最新順</option>
+                <option value="display">表示順</option>
+              </select>
+            </label>
           </div>
           <div id="history-starred-tools">
             <div class="list-tools">

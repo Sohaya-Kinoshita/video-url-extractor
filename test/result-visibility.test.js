@@ -117,11 +117,11 @@ it('displays a known video title as text above its URL and leaves untitled URLs 
 });
 
 it('opens the selected video and records its URL, title, and source page in history', () => {
-  const item = { ...items[1], title: '夏の記録', sourcePage: 'https://page.example/watch' };
+  const item = { ...items[1], title: '夏の記録', sourcePage: 'https://page.example/watch', thumbnailUrl: 'https://media.example/preview.webp' };
   const view = page('extract', [item], {});
   view.document.querySelector('#results').querySelectorAll('.open-button')[0].events.get('click')();
   assert.deepEqual(view.calls, [item.url, '/api/history']);
-  assert.deepEqual(view.opened, [item]);
+  assert.deepEqual(view.opened, [{ ...item, displayIndex: 0 }]);
 });
 
 it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {

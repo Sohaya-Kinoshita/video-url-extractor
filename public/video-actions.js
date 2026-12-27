@@ -1,14 +1,15 @@
 (function () {
   const storage = window.videoUrlStorage;
 
-  function openVideo(item, original = false) {
+  function openVideo(item, original = false, displayIndex = item.displayIndex) {
     if (original) storage.openOriginalUrl(item.url);
     else storage.openUrl(item.url);
 
     return storage.api('/api/history', {
       method: 'POST',
       keepalive: true,
-      body: { url: item.url, title: item.title, kind: item.kind, sourcePage: item.sourcePage },
+      body: { url: item.url, title: item.title, kind: item.kind, sourcePage: item.sourcePage,
+        thumbnailUrl: item.thumbnailUrl, displayIndex },
     }).catch(() => {
       const status = document.querySelector('#saved-status, #history-status, #status');
       if (status) {

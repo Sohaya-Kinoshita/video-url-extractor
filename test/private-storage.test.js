@@ -6,7 +6,7 @@ import { onRequest as middleware } from '../functions/_middleware.js';
 import { onRequest as auth } from '../functions/api/auth.js';
 import { onRequest as saved } from '../functions/api/saved.js';
 import { onRequestPost as importSaved } from '../functions/api/import.js';
-import { onRequestGet as historyGet, onRequestPatch as historyPatch, onRequestPost as historyPost } from '../functions/api/history.js';
+import { onRequestGet as historyGet, onRequestPatch as historyPatch, onRequestPost as historyPost, onRequestDelete as historyDelete } from '../functions/api/history.js';
 import { onRequestPost as checkLink } from '../functions/api/check-link.js';
 import { onRequestPost as extract } from '../functions/api/extract.js';
 
@@ -17,7 +17,7 @@ async function fixture(t) {
   t.after(() => DB.sqlite.close());
   const env = { DB, OWNER_PASSWORD_SHA256: await sha256(password) };
   let cookie = '';
-  const historyHandlers = { GET: historyGet, PATCH: historyPatch, POST: historyPost };
+  const historyHandlers = { GET: historyGet, PATCH: historyPatch, POST: historyPost, DELETE: historyDelete };
   async function request(path, method = 'GET', body, extra = {}) {
     const req = new Request(origin + path, { method,
       headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...extra },
@@ -116,56 +116,91 @@ it('rejects unsafe URLs and invalid imports without partially saving data', asyn
   assert.equal((await f.request('/api/saved', 'POST', { url: `https://media.example/${'x'.repeat(70000)}` })).status, 413);
 });
 
-it('shows titles for successful extractions and preserves untitled history from older versions', async (t) => {
+it('groups new and legacy extractions, retains thumbnails, and deletes only the selected page', async (t) => {
   const f = await fixture(t);
   await f.login();
-  await f.env.DB.prepare(`INSERT INTO extraction_history
-    (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`)
-    .bind('https://page.example/legacy', 'https://page.example/legacy', 2, 1, '2026-01-01T00:00:00.000Z').run();
+  const url = 'https://page.example/watch/video';
+  const legacy = 'https://page.example/legacy';
+  const thumbnailUrl = 'https://media.example/posters/cover';
+  for (const [page, date] of [[legacy, '2026-01-01'], [url, '2026-01-02'], [url, '2026-01-03']]) {
+    await f.env.DB.prepare(`INSERT INTO extraction_history
+      (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`)
+      .bind(page, page, 2, 1, `${date}T00:00:00.000Z`).run();
+  }
   t.mock.method(globalThis, 'fetch', async () => new Response(`
-    <head><title>Web Player</title><meta property="og:title" content="夏 &amp; 冬 &#x2605;"></head>
+    <head><title>Web Player</title><meta property="og:title" content="夏 &amp; 冬 &#x2605;">
+    <meta property="og:image" content="${thumbnailUrl}"></head>
     <body><video src="https://media.example/a.mp4"></video></body>`, { headers: { 'Content-Type': 'text/html' } }));
-  const response = await f.request('/api/extract', 'POST', { url: 'https://page.example/watch/video' });
-  const payload = await response.json();
-  assert.equal(payload.historySaved, true);
+  for (let i = 0; i < 2; i++) {
+    const response = await f.request('/api/extract', 'POST', { url });
+    assert.equal((await response.json()).historySaved, true);
+  }
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM exploration_totals').get().n, 1);
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM extraction_history').get().n, 3);
   await f.request('/api/extract', 'POST', { url: 'not a URL' });
   await f.login();
   const data = await (await f.request('/api/history')).json();
   assert.equal(data.items.length, 2);
-  assert.equal(data.items[0].inputUrl, 'https://page.example/watch/video');
+  assert.equal(data.items[0].inputUrl, url);
   assert.equal(data.items[0].title, '夏 & 冬 ★');
   assert.equal(data.items[0].count, 1);
-  assert.equal(data.items[1].inputUrl, 'https://page.example/legacy');
+  assert.equal(data.items[0].searchCount, 4);
+  assert.equal(data.items[0].thumbnailUrl, thumbnailUrl);
+  assert.equal(data.items[1].inputUrl, legacy);
   assert.equal(data.items[1].title, '');
   assert.equal(data.items[1].count, 2);
   assert.equal(data.cursor, null);
+  const displayed = await (await f.request('/api/history?order=display')).json();
+  assert.deepEqual(displayed.items.map((item) => item.inputUrl), [legacy, url]);
+  assert.equal((await f.request('/api/history', 'PATCH', { url, starred: true })).status, 200);
+  assert.equal((await f.request('/api/history', 'DELETE', { view: 'pages', url }, { Origin: 'https://other.example' })).status, 403);
+  assert.equal((await f.request('/api/history', 'DELETE', { view: 'pages', url })).status, 200);
+  const remaining = await (await f.request('/api/history')).json();
+  assert.deepEqual(remaining.items.map((item) => item.inputUrl), [legacy]);
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM analysis_favorites').get().n, 0);
 });
 
-it('keeps opened URLs private and deduplicates them per source page while retaining their title', async (t) => {
+it('counts opens per page, keeps thumbnails, and can delete an opened URL independently of saved videos', async (t) => {
   const f = await fixture(t);
   const sourcePage = 'https://page.example/watch/video';
   const url = 'https://media.example/clip.mp4?token=abc';
-  const item = { url, sourcePage, title: '夏の動画', kind: 'file' };
+  const thumbnailUrl = 'https://media.example/cover.webp';
+  const item = { url, sourcePage, title: '夏の動画', kind: 'file', thumbnailUrl, displayIndex: 5 };
   assert.equal((await f.request('/api/history', 'POST', item)).status, 401);
   await f.login();
   t.mock.method(globalThis, 'fetch', async () => new Response('<title>夏の記録</title>', {
     headers: { 'Content-Type': 'text/html' },
   }));
   assert.equal((await f.request('/api/extract', 'POST', { url: sourcePage })).status, 200);
+  await f.env.DB.prepare(`INSERT INTO opened_video_history (source_page, url, title, kind, opened_at)
+    VALUES (?, ?, ?, ?, ?)`).bind(sourcePage, url, '旧タイトル', 'file', '2026-01-01T00:00:00.000Z').run();
   assert.equal((await f.request('/api/history', 'POST', item, { Origin: 'https://other.example' })).status, 403);
   assert.equal((await f.request('/api/history', 'POST', { ...item, url: 'javascript:alert(1)' })).status, 400);
-  for (const click of [item, { ...item, title: '' }, { ...item, sourcePage: 'https://page.example/other' }]) {
+  const earlier = 'https://media.example/first.mp4';
+  for (const click of [item, { url: earlier, sourcePage, displayIndex: 1 },
+    { ...item, title: '', thumbnailUrl: '', displayIndex: undefined }, { ...item, sourcePage: 'https://page.example/other' }]) {
     assert.equal((await f.request('/api/history', 'POST', click)).status, 200);
   }
   await f.login();
   const { items, cursor } = await (await f.request('/api/history?view=opened')).json();
-  assert.equal(items.length, 2);
-  const opened = items.find((entry) => entry.sourcePage === sourcePage);
+  assert.equal(items.length, 3);
+  const opened = items.find((entry) => entry.url === url && entry.sourcePage === sourcePage);
   assert.equal(opened.url, url);
   assert.equal(opened.title, '夏の動画');
   assert.equal(opened.pageTitle, '夏の記録');
+  assert.equal(opened.openCount, 3);
+  assert.equal(opened.thumbnailUrl, thumbnailUrl);
+  assert.equal(opened.displayIndex, 5);
   assert.equal(items.find((entry) => entry.sourcePage !== sourcePage).pageTitle, '');
   assert.equal(cursor, null);
+  const displayed = await (await f.request('/api/history?view=opened&order=display')).json();
+  assert.deepEqual(displayed.items.filter((entry) => entry.sourcePage === sourcePage).map((entry) => entry.url), [earlier, url]);
+  assert.equal((await f.request('/api/saved', 'POST', { url })).status, 200);
+  assert.equal((await f.request('/api/history', 'DELETE', { view: 'opened', url, sourcePage })).status, 200);
+  const remaining = await (await f.request('/api/history?view=opened')).json();
+  assert.equal(remaining.items.length, 2);
+  assert.ok(remaining.items.every((entry) => entry.url !== url || entry.sourcePage !== sourcePage));
+  assert.equal((await (await f.request('/api/saved')).json()).items[0].url, url);
 });
 
 it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {
@@ -196,24 +231,26 @@ it('stars analysis URLs across repeated history entries and paginates favorites 
   await f.login();
   const url = 'https://page.example/watch';
   for (let i = 0; i < 60; i++) {
+    const inputUrl = i === 0 ? url : `${url}/${i}`;
     await f.env.DB.prepare('INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)')
-      .bind(url, url, 1, 1, new Date().toISOString()).run();
+      .bind(inputUrl, inputUrl, 1, 1, '2026-01-01T00:00:00.000Z').run();
+    await f.request('/api/history', 'PATCH', { url: inputUrl, starred: true });
     await f.request('/api/saved', 'POST', { url: `https://media.example/${i}.mp4` });
     await f.request('/api/saved', 'PATCH', { url: `https://media.example/${i}.mp4`, starred: true });
   }
   assert.equal((await f.request('/api/history', 'PATCH', { url, starred: true })).status, 200);
   await f.login();
-  for (const path of ['/api/history', '/api/saved']) {
-    const first = await (await f.request(`${path}?starred=1`)).json();
-    const second = await (await f.request(`${path}?starred=1&cursor=${encodeURIComponent(first.cursor)}`)).json();
+  for (const path of ['/api/history?starred=1', '/api/history?starred=1&order=display', '/api/saved?starred=1']) {
+    const first = await (await f.request(path)).json();
+    const second = await (await f.request(`${path}&cursor=${encodeURIComponent(first.cursor)}`)).json();
     assert.equal(first.items.length, 50);
     assert.equal(second.items.length, 10);
     assert.equal(second.cursor, null);
     assert.ok([...first.items, ...second.items].every((item) => item.starred));
-    assert.equal(new Set([...first.items, ...second.items].map((item) => item.id || item.url)).size, 60);
+    assert.equal(new Set([...first.items, ...second.items].map((item) => item.inputUrl || item.url)).size, 60);
   }
   assert.equal((await f.request('/api/history', 'PATCH', { url, starred: 'yes' })).status, 400);
   assert.equal((await f.request('/api/history', 'PATCH', { url, starred: false }, { Origin: 'https://other.example' })).status, 403);
   await f.request('/api/history', 'PATCH', { url, starred: false });
-  assert.deepEqual((await (await f.request('/api/history?starred=1')).json()).items, []);
+  assert.ok((await (await f.request('/api/history?starred=1&order=display')).json()).items.every((item) => item.inputUrl !== url));
 });

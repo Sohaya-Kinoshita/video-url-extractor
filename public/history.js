@@ -1,15 +1,19 @@
 const historyResults = document.querySelector('#history-results');
 const historyStatus = document.querySelector('#history-status');
 const historyMore = document.querySelector('#history-more');
+const historySort = document.querySelector('#history-sort');
 const starredFilter = document.querySelector('#history-starred');
 const starredTools = document.querySelector('#history-starred-tools');
 const viewButtons = [...document.querySelectorAll('[data-history-view]')];
 let historyView = 'pages';
 let historyCursor = null;
 let historyItems = [];
+let latestLoad = 0;
 
 async function loadHistory(reset = false) {
+  const requestId = ++latestLoad;
   historyMore.disabled = true;
+  historySort.disabled = true;
   starredFilter.disabled = true;
   for (const button of viewButtons) button.disabled = true;
   historyStatus.textContent = '';
@@ -17,21 +21,27 @@ async function loadHistory(reset = false) {
   try {
     const params = new URLSearchParams();
     if (!reset && historyCursor) params.set('cursor', historyCursor);
+    if (historySort.value === 'display') params.set('order', 'display');
     if (historyView === 'opened') params.set('view', 'opened');
     else if (starredFilter.checked) params.set('starred', '1');
     const data = await window.videoUrlStorage.api(`/api/history?${params}`);
+    if (requestId !== latestLoad) return;
     historyItems = reset ? data.items : [...historyItems, ...data.items];
     renderHistory();
     historyCursor = data.cursor;
     historyMore.hidden = !historyCursor;
   } catch (error) {
+    if (requestId !== latestLoad) return;
     historyStatus.textContent = error.message;
     historyStatus.classList.add('error');
     historyMore.hidden = false;
   } finally {
-    historyMore.disabled = false;
-    starredFilter.disabled = false;
-    for (const button of viewButtons) button.disabled = false;
+    if (requestId === latestLoad) {
+      historyMore.disabled = false;
+      historySort.disabled = false;
+      starredFilter.disabled = false;
+      for (const button of viewButtons) button.disabled = false;
+    }
   }
 }
 
@@ -51,10 +61,13 @@ function renderHistory() {
 
 function createPageRow(item) {
   const row = document.createElement('article');
-  row.className = 'result-item result-item--without-thumbnail';
+  row.className = 'result-item history-page-row';
+  const thumbnail = createHistoryThumbnail(item.thumbnailUrl, () => row.classList.add('result-item--without-thumbnail'));
+  if (thumbnail) row.append(thumbnail);
+  else row.classList.add('result-item--without-thumbnail');
   const content = describePage(item.title, item.pageUrl || item.inputUrl);
   const time = new Date(item.createdAt).toLocaleString('ja-JP');
-  content.append(textElement('p', 'meta', `${time} · 動画${item.count}件 · ${item.scannedPageCount}ページ探索`));
+  content.append(textElement('p', 'meta', `探索 ${item.searchCount}回 · 最終 ${time} · 動画${item.count}件`));
 
   const link = textElement('a', 'download-link', '再探索');
   link.href = `/?url=${encodeURIComponent(item.inputUrl)}`;
@@ -66,7 +79,7 @@ function createPageRow(item) {
   });
   const actions = document.createElement('div');
   actions.className = 'history-actions';
-  actions.append(star, link);
+  actions.append(star, link, createDeleteButton('pages', item));
   row.append(content, actions);
   return row;
 }
@@ -111,12 +124,54 @@ function createOpenedVideoRow(video) {
   const description = document.createElement('div');
   const label = textElement('strong', 'opened-video-title', video.title || fileName || url.hostname);
   label.title = video.url;
-  description.append(label, textElement('p', 'meta', `${url.hostname} · ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
+  description.append(label, textElement('p', 'meta', `開いた回数 ${video.openCount}回 · 最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
   const open = textElement('button', '', '開く');
   open.type = 'button';
-  open.addEventListener('click', () => window.videoActions.openVideo(video, true));
-  listItem.append(description, open);
+  open.addEventListener('click', async () => {
+    const result = await window.videoActions.openVideo(video, true);
+    if (result?.ok && historyView === 'opened') await loadHistory(true);
+  });
+  const actions = document.createElement('div');
+  actions.className = 'opened-video-actions';
+  actions.append(open, createDeleteButton('opened', video));
+  const thumbnail = createHistoryThumbnail(video.thumbnailUrl);
+  if (thumbnail) listItem.append(thumbnail);
+  listItem.append(description, actions);
   return listItem;
+}
+
+function createDeleteButton(view, item) {
+  const button = textElement('button', 'delete-button', '削除');
+  button.type = 'button';
+  const page = view === 'pages';
+  button.addEventListener('click', async () => {
+    if (!window.confirm(page ? 'このページの探索履歴を削除しますか？' : 'この動画を開いた履歴を削除しますか？')) return;
+    button.disabled = true;
+    try {
+      const body = page ? { view, url: item.inputUrl } : { view, url: item.url, sourcePage: item.sourcePage };
+      await window.videoUrlStorage.api('/api/history', { method: 'DELETE', body });
+      if (historyView === view) await loadHistory(true);
+    } catch (error) {
+      historyStatus.textContent = error.message;
+      historyStatus.classList.add('error');
+    } finally { button.disabled = false; }
+  });
+  return button;
+}
+
+function createHistoryThumbnail(url, onError) {
+  if (!/^https?:\/\//i.test(url || '')) return null;
+  const thumbnail = document.createElement('img');
+  thumbnail.className = 'thumbnail history-thumbnail';
+  thumbnail.alt = '';
+  thumbnail.loading = 'lazy';
+  thumbnail.referrerPolicy = 'no-referrer';
+  thumbnail.addEventListener('error', () => {
+    thumbnail.remove();
+    onError?.();
+  }, { once: true });
+  thumbnail.src = url;
+  return thumbnail;
 }
 
 function describePage(title, value) {
@@ -163,5 +218,6 @@ for (const button of viewButtons) {
 }
 
 historyMore.addEventListener('click', () => loadHistory());
+historySort.addEventListener('change', () => loadHistory(true));
 starredFilter.addEventListener('change', () => loadHistory(true));
 loadHistory(true);

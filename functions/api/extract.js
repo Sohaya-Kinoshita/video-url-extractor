@@ -2,13 +2,13 @@ import {
   createExtractionFetch,
   extractPageVideos,
   extractLinkedPageUrls,
-  extractPageTitle,
+  extractPageMetadata,
   fetchHtml,
   jsonResponse,
   validatePageUrl,
 } from "../../src/extractor.js";
 import { bodyJson, fail } from "../../src/private-storage.js";
-import { rememberPageTitle } from "../../src/history-storage.js";
+import { recordExploration } from "../../src/history-storage.js";
 
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
@@ -30,14 +30,12 @@ export async function onRequestPost({ request, env }) {
 
     let historySaved = false;
     if (env?.DB) {
-      const createdAt = new Date().toISOString();
       try {
-        await env.DB.prepare(`INSERT INTO extraction_history
-          (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`)
-          .bind(targetUrl, pageUrl, results.length, scannedPageCount, createdAt).run();
+        const { title, thumbnailUrl } = extractPageMetadata(html, pageUrl);
+        await recordExploration(env.DB, { inputUrl: targetUrl, pageUrl, title,
+          thumbnailUrl: thumbnailUrl || results.find((result) => result.thumbnailUrl)?.thumbnailUrl || "",
+          count: results.length, scannedPageCount, time: new Date().toISOString() });
         historySaved = true;
-        const title = extractPageTitle(html);
-        if (title) await rememberPageTitle(env.DB, pageUrl, title, createdAt);
       } catch { /* Extraction results remain usable when history storage is unavailable. */ }
     }
     return jsonResponse({

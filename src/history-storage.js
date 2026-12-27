@@ -107,3 +107,12 @@ export async function mergeOlderSignatures(db, { sourcePage, url, title }) {
       WHERE source_page = ? AND url = ?`).bind(row.title, row.id, sourcePage, url),
   ]);
 }
+
+// Vidly stores each video's preview beside its playlist, so history can show one that was never recorded.
+export function inferThumbnailUrl(value) {
+  try {
+    const url = new URL(value);
+    const folder = url.pathname.match(/^\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\/(?=[^/]+\.(?:m3u8|mp4)$)/i)?.[0];
+    return url.protocol === 'https:' && url.host === 'vid.vidly.me' && folder ? `${url.origin}${folder}thumbnail.jpg` : '';
+  } catch { return ''; }
+}

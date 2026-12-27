@@ -8,7 +8,7 @@ import {
   validatePageUrl,
 } from "../../src/extractor.js";
 import { bodyJson, fail } from "../../src/private-storage.js";
-import { recordExploration } from "../../src/history-storage.js";
+import { inferThumbnailUrl, recordExploration } from "../../src/history-storage.js";
 
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
@@ -33,7 +33,8 @@ export async function onRequestPost({ request, env }) {
       try {
         const { title, thumbnailUrl } = extractPageMetadata(html, pageUrl);
         await recordExploration(env.DB, { inputUrl: targetUrl, pageUrl, title,
-          thumbnailUrl: thumbnailUrl || results.find((result) => result.thumbnailUrl)?.thumbnailUrl || "",
+          thumbnailUrl: thumbnailUrl || results.find((result) => result.thumbnailUrl)?.thumbnailUrl
+            || results.map((result) => inferThumbnailUrl(result.url)).find(Boolean) || "",
           count: results.length, scannedPageCount, time: new Date().toISOString() });
         historySaved = true;
       } catch { /* Extraction results remain usable when history storage is unavailable. */ }

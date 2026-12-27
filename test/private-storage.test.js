@@ -244,6 +244,29 @@ it('merges opens whose URLs differ only by signature, but keeps distinct videos 
   assert.ok((await list()).every((item) => !item.url.includes('/a.mp4')));
 });
 
+it('infers missing Vidly thumbnails in both history views without replacing recorded ones', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const folder = 'https://vid.vidly.me/0a1b2c3d-1111-2222-3333-444455556666/';
+  const url = `${folder}playlist.m3u8`;
+  const sourcePage = 'https://page.example/abc123/watch';
+  const thumbnails = async (view) => Object.fromEntries((await (await f.request(`/api/history?view=${view}`)).json()).items
+    .map((item) => [item.url || item.inputUrl, item.thumbnailUrl]));
+  const others = ['https://vid.vidly.me/about/playlist.m3u8', `${folder.replace('vid.vidly.me', 'other.example')}playlist.m3u8`];
+  for (const video of [url, ...others]) {
+    assert.equal((await f.request('/api/history', 'POST', { url: video, sourcePage })).status, 200);
+  }
+  assert.deepEqual(await thumbnails('opened'), { [url]: `${folder}thumbnail.jpg`, [others[0]]: '', [others[1]]: '' });
+  const recorded = 'https://media.example/recorded.jpg';
+  await f.request('/api/history', 'POST', { url, sourcePage, thumbnailUrl: recorded });
+  assert.equal((await thumbnails('opened'))[url], recorded);
+
+  t.mock.method(globalThis, 'fetch', async () => new Response(`<body><video src="${url}"></video></body>`,
+    { headers: { 'Content-Type': 'text/html' } }));
+  assert.equal((await f.request('/api/extract', 'POST', { url: sourcePage })).status, 200);
+  assert.equal((await thumbnails('pages'))[sourcePage], `${folder}thumbnail.jpg`);
+});
+
 it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {
   const f = await fixture(t);
   await f.login();

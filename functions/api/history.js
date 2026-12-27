@@ -1,5 +1,5 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
-import { ensureHistoryDetails, mergeOlderSignatures } from '../../src/history-storage.js';
+import { ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -77,7 +77,7 @@ async function readOpenedVideos(db, params) {
   const { results } = await (values ? statement.bind(...values) : statement).all();
   const items = results.slice(0, 50).map((row) => ({ id: row.id, url: row.url, title: row.title, kind: row.kind,
     sourcePage: row.source_page, pageTitle: row.page_title || '', openedAt: row.opened_at,
-    openCount: row.open_count, thumbnailUrl: row.thumbnail_url, displayIndex: row.display_index }));
+    openCount: row.open_count, thumbnailUrl: row.thumbnail_url || inferThumbnailUrl(row.url), displayIndex: row.display_index }));
   const last = results[49];
   const next = results.length > 50 ? (displayOrder ? [last.source_order, last.display_position, last.id] : [last.opened_at, last.id]) : null;
   return json({ items, cursor: next && JSON.stringify(next) });

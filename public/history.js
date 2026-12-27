@@ -136,33 +136,13 @@ function renderOpenedVideos() {
     const group = document.createElement('article');
     group.className = 'result-item result-item--without-thumbnail';
     const header = document.createElement('header');
-    header.className = 'opened-video-header';
     header.append(describePage(videos[0].pageTitle, pageUrl));
-    // Without a recorded source page, the group only has the media host, which cannot be explored.
-    if (videos[0].sourcePage) header.append(createCopyPageButton(videos[0].sourcePage));
     const list = document.createElement('ul');
     list.className = 'opened-video-list';
     for (const video of videos) list.append(createOpenedVideoRow(video));
     group.append(header, list);
     historyResults.append(group);
   }
-}
-
-function createCopyPageButton(pageUrl) {
-  const copy = textElement('button', '', 'ページURLをコピー');
-  copy.type = 'button';
-  copy.title = pageUrl;
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(pageUrl);
-      copy.textContent = 'コピー済み';
-      setTimeout(() => { copy.textContent = 'ページURLをコピー'; }, 1200);
-    } catch {
-      historyStatus.textContent = 'ページURLをコピーできませんでした。';
-      historyStatus.classList.add('error');
-    }
-  });
-  return copy;
 }
 
 function createOpenedVideoRow(video) {

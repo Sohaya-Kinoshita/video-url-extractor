@@ -670,21 +670,6 @@ button:disabled,
   color: var(--muted);
 }
 
-.opened-video-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.opened-video-header > div {
-  min-width: 0;
-}
-
-.opened-video-header button {
-  flex-shrink: 0;
-}
-
 .opened-video-list {
   margin: 0;
   padding: 0;

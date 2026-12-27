@@ -1087,11 +1087,10 @@ export function normalizeUrl(rawValue, pageUrl) {
   if (/^(data|blob|javascript|mailto|tel):/i.test(value)) return null;
 
   try {
-    if (value.startsWith("//")) {
-      return `${new URL(pageUrl).protocol}${value}`;
-    }
-
-    return new URL(value, pageUrl).toString();
+    const url = new URL(value, pageUrl);
+    // Players add fragments such as #t=0.1 to show a first frame; the file is the same.
+    if (VIDEO_EXTENSIONS.some((extension) => url.pathname.toLowerCase().endsWith(`.${extension}`))) url.hash = "";
+    return url.toString();
   } catch {
     return null;
   }

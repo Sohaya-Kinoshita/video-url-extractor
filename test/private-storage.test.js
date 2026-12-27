@@ -237,10 +237,17 @@ it('merges opens whose URLs differ only by signature, but keeps distinct videos 
   items = await list();
   assert.equal(items.length, 9);
   assert.equal(items.find((item) => item.url.includes('id=2')).openCount, 2);
+  // A start position does not make another video.
+  await open('https://media.example/start.mp4#t=0.1');
+  await open('https://media.example/start.mp4');
+  await open('https://media.example/start.mp4#t=0.1');
+  items = await list();
+  assert.equal(items.length, 10);
+  assert.equal(items.find((item) => item.url.includes('/start.mp4')).openCount, 3);
   // A signed player page is the same source page.
   await open('https://media.example/s.mp4?token=1', { sourcePage: 'https://media.example/s.mp4?token=1' });
   await open('https://media.example/s.mp4?token=2', { sourcePage: 'https://media.example/s.mp4?token=2' });
-  assert.equal((await list()).length, 10);
+  assert.equal((await list()).length, 11);
   assert.equal((await f.request('/api/history', 'DELETE', { view: 'opened', url: signed('a.mp4', 3), sourcePage })).status, 200);
   assert.ok((await list()).every((item) => !item.url.includes('/a.mp4')));
 });

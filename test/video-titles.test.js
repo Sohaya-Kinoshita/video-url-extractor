@@ -44,3 +44,11 @@ it("omits an ambiguous caption and preserves titles found on a duplicate media t
     [`${pageUrl}second.mp4`]: "第2話",
   });
 });
+
+it('lists a video once when a player adds a start position to its URL', () => {
+  const results = extractVideoUrls(`<video src="https://media.example/a.mp4#t=0.1" poster="/a.jpg"></video>
+    <a href="//media.example/a.mp4">download</a><script>const file = "https://media.example/a.mp4?id=1#t=5";</script>
+    <iframe src="https://player.example/#/embed/1"></iframe>`, 'https://page.example/a');
+  assert.deepEqual(results.map((item) => item.url).sort(),
+    ['https://media.example/a.mp4', 'https://media.example/a.mp4?id=1', 'https://player.example/#/embed/1']);
+});

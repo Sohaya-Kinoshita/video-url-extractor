@@ -85,6 +85,8 @@ export function unsignedUrl(value) {
       url.searchParams.delete(name);
     }
   }
+  // A fragment such as #t=0.1 only sets where a file starts playing. Embedded players may route by it.
+  if (mediaFile) url.hash = '';
   url.searchParams.sort();
   return url.href;
 }

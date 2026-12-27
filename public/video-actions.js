@@ -53,7 +53,7 @@
     function refresh(check) {
       const labels = { available: '有効', dead: 'リンク切れ', empty: '動画なし', unknown: '判定不可' };
       badge.className = `badge link-status link-status--${check?.status || 'unchecked'}`;
-      badge.textContent = check ? `${labels[check.status] || '判定不可'}${check.httpStatus ? ` (HTTP ${check.httpStatus})` : ''} · ${new Date(check.checkedAt).toLocaleString('ja-JP')}` : '未確認';
+      badge.textContent = check ? `${labels[check.status] || '判定不可'}${check.httpStatus ? ` (HTTP ${check.httpStatus})` : ''}${check.unreachableDays ? ` ${Math.min(check.unreachableDays, 5)}/5日` : ''} · ${new Date(check.checkedAt).toLocaleString('ja-JP')}` : '未確認';
       badge.title = check?.message || '「リンク確認」で現在の状態を確認できます。';
     }
     refresh(item.linkCheck);

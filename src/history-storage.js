@@ -22,6 +22,9 @@ const historySchema = {
   exploration_checks: `CREATE TABLE IF NOT EXISTS exploration_checks (
     input_url TEXT PRIMARY KEY, status TEXT NOT NULL, http_status INTEGER, message TEXT NOT NULL, checked_at TEXT NOT NULL
   )`,
+  exploration_unreachable: `CREATE TABLE IF NOT EXISTS exploration_unreachable (
+    input_url TEXT PRIMARY KEY, days INTEGER NOT NULL, last_day TEXT NOT NULL
+  )`,
 };
 
 export async function ensureHistoryDetails(db) {
@@ -52,14 +55,16 @@ export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnai
       first_at = MIN(exploration_totals.first_at, excluded.first_at),
       latest_at = MAX(exploration_totals.latest_at, excluded.latest_at)`)
     .bind(inputUrl, pageUrl, searches, count, scannedPageCount, thumbnailUrl, time, time);
+  // Reaching the page ends any run of days on which its site could not be found.
+  const reached = setUnreachableDays(db, inputUrl, 0, '');
   if (!title) {
-    await record.run();
+    await db.batch([record, reached]);
     return;
   }
   const rememberTitle = db.prepare(`INSERT INTO history_page_titles (page_url, title, updated_at) VALUES (?, ?, ?)
     ON CONFLICT (page_url) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at
     WHERE excluded.updated_at >= history_page_titles.updated_at`).bind(pageUrl, title, time);
-  await db.batch([record, rememberTitle]);
+  await db.batch([record, reached, rememberTitle]);
 }
 
 const CLOUD_SIGNATURE = /^(x-amz-|x-goog-)/i;
@@ -128,6 +133,31 @@ export async function findExploration(db, url) {
   return row?.latest_at ? { latestAt: row.latest_at, starred: !!row.starred } : null;
 }
 
+function setUnreachableDays(db, url, days, lastDay) {
+  return db.prepare(`INSERT INTO exploration_unreachable (input_url, days, last_day) VALUES (?, ?, ?)
+    ON CONFLICT (input_url) DO UPDATE SET days = excluded.days, last_day = excluded.last_day`).bind(url, days, lastDay);
+}
+
+const japaneseDay = (time) => new Date(Date.parse(time) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+// Counts the separate days (Japan time) in a row on which the check returned HTTP 530.
+export async function countUnreachableDays(db, url, check) {
+  if (check.httpStatus !== 530) {
+    await setUnreachableDays(db, url, 0, '').run();
+    return 0;
+  }
+  const today = japaneseDay(check.checkedAt);
+  let previous = await db.prepare('SELECT days, last_day FROM exploration_unreachable WHERE input_url = ?').bind(url).first();
+  if (!previous) {
+    // Checks made before days were counted still count as one.
+    const last = await db.prepare('SELECT checked_at FROM exploration_checks WHERE input_url = ? AND http_status = 530').bind(url).first();
+    previous = last ? { days: 1, last_day: japaneseDay(last.checked_at) } : { days: 0, last_day: '' };
+  }
+  const days = previous.last_day === today ? previous.days : previous.days + 1;
+  await setUnreachableDays(db, url, days, today).run();
+  return days;
+}
+
 export async function recordPageCheck(db, url, check) {
   await db.prepare(`INSERT INTO exploration_checks (input_url, status, http_status, message, checked_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (input_url) DO UPDATE SET status = excluded.status, http_status = excluded.http_status,
@@ -147,6 +177,7 @@ export async function deleteExploration(db, url) {
     db.prepare('DELETE FROM extraction_history WHERE input_url = ?').bind(url),
     db.prepare('DELETE FROM exploration_totals WHERE input_url = ?').bind(url),
     db.prepare('DELETE FROM exploration_checks WHERE input_url = ?').bind(url),
+    db.prepare('DELETE FROM exploration_unreachable WHERE input_url = ?').bind(url),
     db.prepare('DELETE FROM analysis_favorites WHERE url = ?').bind(url),
   ]);
 }

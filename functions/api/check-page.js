@@ -1,7 +1,9 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
 import { createExtractionFetch, validatePageUrl } from '../../src/extractor.js';
 import { checkPage, pageDetails } from '../../src/explore.js';
-import { deleteExploration, findExploration, recordExploration, recordPageCheck } from '../../src/history-storage.js';
+import { countUnreachableDays, deleteExploration, findExploration, recordExploration, recordPageCheck } from '../../src/history-storage.js';
+
+const UNREACHABLE_DAYS_LIMIT = 5;
 
 export async function onRequestPost({ request, env }) {
   try {
@@ -12,7 +14,12 @@ export async function onRequestPost({ request, env }) {
 
     const budget = createExtractionFetch();
     const { check, page } = await checkPage(validatePageUrl(url), budget);
-    if (['dead', 'empty'].includes(check.status) && !saved.starred) {
+    const unreachableDays = await countUnreachableDays(env.DB, url, check);
+    if (unreachableDays) {
+      check.unreachableDays = unreachableDays;
+      check.message = `サイトの接続先が見つかりません（${unreachableDays}日目）。別々の日に${UNREACHABLE_DAYS_LIMIT}回続くと削除します。`;
+    }
+    if ((['dead', 'empty'].includes(check.status) || unreachableDays >= UNREACHABLE_DAYS_LIMIT) && !saved.starred) {
       await deleteExploration(env.DB, url);
       return json({ check, deleted: true });
     }

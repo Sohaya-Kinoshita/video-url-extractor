@@ -45,7 +45,8 @@ async function readExplorations(db, params) {
     FROM records
   )
   SELECT h.*, f.url AS favorite_url, t.title, c.status AS check_status, c.http_status AS check_http_status,
-    c.message AS check_message, c.checked_at FROM ranked h
+    c.message AS check_message, c.checked_at, u.days AS unreachable_days FROM ranked h
+    LEFT JOIN exploration_unreachable u ON u.input_url = h.input_url
     LEFT JOIN exploration_checks c ON c.input_url = h.input_url
     LEFT JOIN analysis_favorites f ON f.url = h.input_url
     LEFT JOIN history_page_titles t ON t.page_url = h.page_url
@@ -58,7 +59,8 @@ async function readExplorations(db, params) {
     count: row.result_count, searchCount: row.total_search_count, thumbnailUrl: row.preview,
     scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url,
     linkCheck: row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
-      message: row.check_message, checkedAt: row.checked_at } : null }));
+      message: row.check_message, checkedAt: row.checked_at,
+      ...(row.check_http_status === 530 ? { unreachableDays: row.unreachable_days ?? 1 } : {}) } : null }));
   const last = results[49];
   return json({ items, cursor: results.length > 50 ? JSON.stringify([displayOrder ? last.first_search_at : last.latest_at, last.input_url]) : null });
 }

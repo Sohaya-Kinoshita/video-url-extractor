@@ -317,6 +317,47 @@ it('checks explored pages, deletes only confirmed dead or empty ones, and keeps 
   assert.equal((await f.request('/api/check-page', 'POST', { url: page('ok') }, { Origin: 'https://other.example' })).status, 403);
 });
 
+it('deletes a page after HTTP 530 on five separate days in a row, counting each Japanese day once', async (t) => {
+  const f = await fixture(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T01:00:00Z') });
+  await f.login();
+  const url = 'https://site.example/watch/lost';
+  const starred = 'https://site.example/watch/star';
+  for (const page of [url, starred]) await f.env.DB.prepare(`INSERT INTO extraction_history
+    (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`).bind(page, page, 7, 1, '2026-01-01T00:00:00.000Z').run();
+  let status = 530;
+  t.mock.method(globalThis, 'fetch', async () => new Response(status === 200 ? '<video src="/a.mp4"></video>' : '', {
+    status, headers: { 'Content-Type': 'text/html' } }));
+  const check = async (time, page = url) => {
+    t.mock.timers.setTime(Date.parse(time));
+    const data = await (await f.request('/api/check-page', 'POST', { url: page })).json();
+    return [data.check.unreachableDays, data.deleted];
+  };
+  // A check stored before this feature existed counts as its day.
+  await f.request('/api/history');
+  await f.env.DB.prepare('INSERT INTO exploration_checks VALUES (?, ?, ?, ?, ?)')
+    .bind(url, 'unknown', 530, '', '2026-12-27T00:30:00.000Z').run();
+  assert.deepEqual(await check('2026-12-27T01:00:00Z'), [1, false]);
+  assert.deepEqual(await check('2026-12-27T14:59:00Z'), [1, false]);
+  assert.deepEqual(await check('2026-12-27T15:01:00Z'), [2, false]);
+  assert.deepEqual(await check('2026-12-30T01:00:00Z'), [3, false]);
+  const item = (await (await f.request('/api/history')).json()).items.find((entry) => entry.inputUrl === url);
+  assert.equal(item.linkCheck.unreachableDays, 3);
+  status = 403;
+  assert.deepEqual(await check('2026-12-31T01:00:00Z'), [undefined, false]);
+  status = 530;
+  assert.deepEqual(await check('2027-01-01T01:00:00Z'), [1, false]);
+  status = 200;
+  assert.equal((await f.request('/api/extract', 'POST', { url })).status, 200);
+  status = 530;
+  for (const [index, day] of ['02', '03', '04', '05', '05', '06'].entries()) {
+    assert.deepEqual(await check(`2027-01-${day}T0${index}:00:00Z`), [[1, 2, 3, 4, 4, 5][index], index === 5]);
+  }
+  await f.request('/api/history', 'PATCH', { url: starred, starred: true });
+  for (let day = 7; day <= 12; day++) assert.equal((await check(`2027-01-${String(day).padStart(2, '0')}T01:00:00Z`, starred))[1], false);
+  assert.deepEqual((await (await f.request('/api/history')).json()).items.map((entry) => entry.inputUrl), [starred]);
+});
+
 it('does not treat provider API failures as a page without videos', async (t) => {
   const f = await fixture(t);
   await f.login();

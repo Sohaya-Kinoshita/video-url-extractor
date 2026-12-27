@@ -89,7 +89,7 @@ function applyPageCheck(item, row, data) {
   if (data.deleted) {
     deletedPages += 1;
     historyStatus.classList.remove('error');
-    historyStatus.textContent = `リンク切れ・動画なしのページを${deletedPages}件削除しました。`;
+    historyStatus.textContent = `見られなくなったページを${deletedPages}件削除しました。`;
     historyItems = historyItems.filter((other) => other.inputUrl !== item.inputUrl);
     if (row.isConnected && historyItems.length) row.remove();
     else if (!historyItems.length && historyCursor) loadHistory(true);

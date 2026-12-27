@@ -157,3 +157,38 @@ it('enforces the fetch budget even when requests are concurrent', async () => {
   assert.equal(calls, 3);
   assert.equal(budget.limited, true);
 });
+
+it('collects videos from folders inside a short link, including nested folders and later pages', async () => {
+  const requests = [];
+  const video = (name) => ({ landingPage: `v${name}`, isFolder: 0, title: name, m3u8Url: `https://media.example/${name}.m3u8` });
+  const folder = (id, nested) => (nested ? { netDiskInfo: { isFolder: '1', landingPage: id, name: id } } : { isFolder: true, landingPage: id, name: id });
+  const lists = {
+    Root12: { 1: [folder('FoldA1'), video('top'), folder('FoldB2', true)] },
+    FoldA1: { 1: [video('a1'), folder('Deep34'), folder('Root12')], 2: [video('a2')] },
+    FoldB2: { 1: [video('b1')] },
+    Deep34: { 1: [video('deep'), folder('FoldA1')] },
+  };
+  const fetchImpl = async (input) => {
+    const { pathname, searchParams } = new URL(input);
+    requests.push(`${pathname.split('/').at(-1)} ${searchParams.get('externalLinks')} ${searchParams.get('domain')} ${searchParams.get('pageNo') || ''}`.trim());
+    if (searchParams.get('domain') !== 'mirror.example') return Response.json({ code: 1004004004, data: null });
+    if (pathname.endsWith('getInfo')) return Response.json({ code: 0, data: { info: {
+      netDiskInfo: { isFolder: true, name: 'folder' }, extraInfo: { externalLinks: 'Channel9' } } } });
+    const link = searchParams.get('externalLinks');
+    return Response.json({ code: 0, data: { list: lists[link]?.[searchParams.get('pageNo')] || [], total: link === 'FoldA1' ? 21 : 3 } });
+  };
+  const results = await extractKnownProviderUrls('https://cdn.mirror.example/Root12', fetchImpl);
+  assert.deepEqual(results.map((item) => item.title), ['top', 'a1', 'a2', 'b1', 'deep']);
+  assert.equal(results.at(-1).sourcePage, 'https://cdn.mirror.example/vdeep');
+  assert.deepEqual(requests.slice(0, 2), ['getInfo Root12 cdn.mirror.example', 'getInfo Root12 mirror.example']);
+  // Every list is read once, and folders that point back do not loop.
+  assert.equal(requests.length, 2 + 5);
+  assert.equal(new Set(requests).size, requests.length);
+
+  // With few requests left, every folder still gets its first page before anyone's second.
+  requests.length = 0;
+  const budget = createExtractionFetch(fetchImpl, 6);
+  const partial = await extractKnownProviderUrls('https://cdn.mirror.example/Root12', budget.fetch);
+  assert.deepEqual(partial.map((item) => item.title), ['top', 'a1', 'b1', 'deep']);
+  assert.equal(budget.limited, true);
+});

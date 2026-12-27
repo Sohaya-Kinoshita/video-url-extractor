@@ -55,6 +55,8 @@ const PROVIDER_USER_AGENT =
 const PAGE_USER_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const RELATED_VIDEO_PAGE_SIZE = 20;
 const RELATED_VIDEO_MAX_PAGES = 5;
+const FOLDER_MAX_DEPTH = 4;
+const FOLDER_CONCURRENCY = 3;
 const MAX_HTML_CHARS = 5 * 1024 * 1024;
 const MEDIA_ATTRS = [
   "src",
@@ -467,6 +469,17 @@ export async function extractKnownProviderUrls(pageUrl, fetchImpl = fetch, html 
     localApi = false;
   }
 
+  // The pages themselves ask with the domain that their subdomain belongs to.
+  const parentDomain = url.hostname.split(".").slice(-2).join(".");
+  let domain = url.hostname;
+  if (!payload?.data?.info && !localApi && parentDomain !== domain) {
+    const parentPayload = await fetchViloloJson("/flow/land-page/getInfo", { ...params, domain: parentDomain }, fetchImpl, false);
+    if (parentPayload?.data?.info) {
+      payload = parentPayload;
+      domain = parentDomain;
+    }
+  }
+
   if (!payload) {
     return [];
   }
@@ -474,7 +487,7 @@ export async function extractKnownProviderUrls(pageUrl, fetchImpl = fetch, html 
   const currentResults = extractFromJson(payload, pageUrl, "Vilolo media API");
   const relatedResults = await extractViloloRelatedUrls(
     payload,
-    url.hostname,
+    { shortLink, domain },
     pageUrl,
     fetchImpl,
     localApi,
@@ -682,56 +695,71 @@ function looksLikeShortShareHost(hostname) {
   return labels.length >= 2 && labels.every((label) => /^[a-z0-9-]{1,63}$/.test(label));
 }
 
-async function extractViloloRelatedUrls(payload, domain, pageUrl, fetchImpl, localApi) {
-  const externalLinks = getNestedValue(payload, [
-    "data",
-    "info",
-    "extraInfo",
-    "externalLinks",
-  ]);
-  if (!externalLinks) {
+async function extractViloloRelatedUrls(payload, { shortLink, domain }, pageUrl, fetchImpl, localApi) {
+  const info = payload?.data?.info;
+  // A folder lists its own contents. A video lists the others in its channel.
+  const rootLink = isViloloFolder(info) ? shortLink : info?.extraInfo?.externalLinks;
+  if (!rootLink) {
     return [];
   }
 
-  const sortOrder =
-    getNestedValue(payload, ["data", "info", "extraInfo", "sortOrder"]) || "3";
-  const relatedPayloads = [];
+  const sortOrder = info.extraInfo?.sortOrder || "3";
+  const { hostname, pathname } = new URL(pageUrl);
+  const dPath = pathname.startsWith("/d/");
+  const folders = new Map([[rootLink, []]]);
+  // Later pages wait behind newly found folders, so a request limit still leaves something from each folder.
+  const queue = [{ link: rootLink, pageNo: 1, depth: 0 }];
 
-  for (let pageNo = 1; pageNo <= RELATED_VIDEO_MAX_PAGES; pageNo += 1) {
-    const relatedPayload = await fetchViloloJson(
-      "/flow/land-page/list_by_links_page",
-      {
-        externalLinks,
-        domain,
-        pageNo: String(pageNo),
-        pageSize: String(RELATED_VIDEO_PAGE_SIZE),
-        sortOrder,
-      },
-      fetchImpl,
-      localApi,
-    );
+  while (queue.length) {
+    await Promise.all(queue.splice(0, FOLDER_CONCURRENCY).map(async ({ link, pageNo, depth }) => {
+      const listPayload = await fetchViloloJson(
+        "/flow/land-page/list_by_links_page",
+        {
+          externalLinks: link,
+          domain,
+          pageNo: String(pageNo),
+          pageSize: String(RELATED_VIDEO_PAGE_SIZE),
+          sortOrder,
+        },
+        fetchImpl,
+        localApi,
+      );
+      const items = Array.isArray(listPayload?.data?.list) ? listPayload.data.list : [];
+      if (!items.length) return;
+      folders.get(link)[pageNo - 1] = items;
 
-    const items = Array.isArray(relatedPayload?.data?.list)
-      ? relatedPayload.data.list
-      : [];
-    if (!items.length) {
-      break;
-    }
+      for (const item of items) {
+        const child = isViloloFolder(item) ? getViloloItemLink(item) : "";
+        if (!child || folders.has(child) || depth >= FOLDER_MAX_DEPTH) continue;
+        folders.set(child, []);
+        queue.push({ link: child, pageNo: 1, depth: depth + 1 });
+      }
 
-    relatedPayloads.push(relatedPayload);
-
-    const total = Number(relatedPayload?.data?.total || 0);
-    if (total > 0 && pageNo * RELATED_VIDEO_PAGE_SIZE >= total) {
-      break;
-    }
+      const total = Number(listPayload.data.total || 0);
+      if (pageNo < RELATED_VIDEO_MAX_PAGES && !(total > 0 && pageNo * RELATED_VIDEO_PAGE_SIZE >= total)) {
+        queue.push({ link, pageNo: pageNo + 1, depth });
+      }
+    }));
   }
 
-  return extractFromJson(relatedPayloads, pageUrl, "Vilolo related API")
-    .map((result) => ({
+  return [...folders].flatMap(([link, pages]) => {
+    const folderPage = link === rootLink ? pageUrl : buildViloloLandingPageUrl(hostname, link, dPath);
+    return extractFromJson(pages.flat(), pageUrl, "Vilolo related API").map(({ landingPage, ...result }) => ({
       ...result,
-      sourcePage: buildViloloLandingPageUrl(domain, result.landingPage, new URL(pageUrl).pathname.startsWith("/d/")) || pageUrl,
-    }))
-    .map(({ landingPage, ...result }) => result);
+      sourcePage: buildViloloLandingPageUrl(hostname, landingPage, dPath) || folderPage,
+    }));
+  });
+}
+
+function isViloloFolder(item) {
+  return [item?.isFolder, item?.netDiskInfo?.isFolder].some((value) => [true, 1, "1", "true"].includes(value));
+}
+
+function getViloloItemLink(item) {
+  const link = [item.landingPage, item.netDiskInfo?.landingPage, item.shortLink, item.externalLinks]
+    .find((value) => typeof value === "string" && value.trim());
+  const id = link?.trim().replace(/^\/+/, "").replace(/^d\//, "") || "";
+  return VILOLO_SHORT_LINK_RE.test(id) ? id : "";
 }
 
 async function fetchViloloJson(path, params, fetchImpl, localApi = usesViloloLocalApi(params.domain)) {
@@ -767,10 +795,6 @@ function buildViloloApiUrl(path, domain, localApi) {
   }
 
   return new URL(`${VILOLO_API_BASE}${path}`);
-}
-
-function getNestedValue(value, path) {
-  return path.reduce((current, key) => current?.[key], value) || "";
 }
 
 function buildViloloLandingPageUrl(domain, landingPage, dPath = false) {

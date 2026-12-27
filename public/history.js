@@ -80,7 +80,10 @@ function createPageRow(item) {
   const actions = document.createElement('div');
   actions.className = 'history-actions';
   actions.append(star, link, createDeleteButton('pages', item));
-  row.append(content, actions);
+  const body = document.createElement('div');
+  body.className = 'history-body';
+  body.append(content, actions);
+  row.append(body);
   return row;
 }
 
@@ -96,25 +99,32 @@ function renderOpenedVideos() {
     group.className = 'result-item result-item--without-thumbnail';
     const header = document.createElement('header');
     header.className = 'opened-video-header';
-    const urls = videos.map((video) => video.url);
-    const copy = textElement('button', '', `URLをコピー（${urls.length}件）`);
-    copy.type = 'button';
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(urls.join('\n'));
-        copy.textContent = `${urls.length}件コピー済み`;
-      } catch {
-        historyStatus.textContent = '動画URLをコピーできませんでした。';
-        historyStatus.classList.add('error');
-      }
-    });
-    header.append(describePage(videos[0].pageTitle, pageUrl), copy);
+    header.append(describePage(videos[0].pageTitle, pageUrl));
+    // Without a recorded source page, the group only has the media host, which cannot be explored.
+    if (videos[0].sourcePage) header.append(createCopyPageButton(videos[0].sourcePage));
     const list = document.createElement('ul');
     list.className = 'opened-video-list';
     for (const video of videos) list.append(createOpenedVideoRow(video));
     group.append(header, list);
     historyResults.append(group);
   }
+}
+
+function createCopyPageButton(pageUrl) {
+  const copy = textElement('button', '', 'ページURLをコピー');
+  copy.type = 'button';
+  copy.title = pageUrl;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(pageUrl);
+      copy.textContent = 'コピー済み';
+      setTimeout(() => { copy.textContent = 'ページURLをコピー'; }, 1200);
+    } catch {
+      historyStatus.textContent = 'ページURLをコピーできませんでした。';
+      historyStatus.classList.add('error');
+    }
+  });
+  return copy;
 }
 
 function createOpenedVideoRow(video) {
@@ -124,7 +134,9 @@ function createOpenedVideoRow(video) {
   const description = document.createElement('div');
   const label = textElement('strong', 'opened-video-title', video.title || fileName || url.hostname);
   label.title = video.url;
-  description.append(label, textElement('p', 'meta', `開いた回数 ${video.openCount}回 · 最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
+  const address = textElement('span', 'url-text history-url', `${url.hostname}${decodedPath(url.pathname)}`);
+  address.title = video.url;
+  description.append(label, address, textElement('p', 'meta', `開いた回数 ${video.openCount}回 · 最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
   const open = textElement('button', '', '開く');
   open.type = 'button';
   open.addEventListener('click', async () => {
@@ -132,11 +144,15 @@ function createOpenedVideoRow(video) {
     if (result?.ok && historyView === 'opened') await loadHistory(true);
   });
   const actions = document.createElement('div');
-  actions.className = 'opened-video-actions';
+  actions.className = 'history-actions';
   actions.append(open, createDeleteButton('opened', video));
-  const thumbnail = createHistoryThumbnail(video.thumbnailUrl);
+  const thumbnail = createHistoryThumbnail(video.thumbnailUrl, () => listItem.classList.add('opened-video--without-thumbnail'));
   if (thumbnail) listItem.append(thumbnail);
-  listItem.append(description, actions);
+  else listItem.classList.add('opened-video--without-thumbnail');
+  const body = document.createElement('div');
+  body.className = 'history-body';
+  body.append(description, actions);
+  listItem.append(body);
   return listItem;
 }
 

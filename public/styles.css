@@ -55,56 +55,14 @@ p {
 .site-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
   min-height: 72px;
   border-bottom: 1px solid var(--border);
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  border-radius: 10px;
-  color: var(--text);
-  font-size: 0.9375rem;
-  font-weight: 750;
-  text-decoration: none;
-}
-
-.brand-mark {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid #3a4822;
-  border-radius: 11px;
-  background: var(--accent-surface);
-  color: var(--accent);
-}
-
-.brand-mark::before,
-.brand-mark::after,
 .icon::before,
 .icon::after {
   position: absolute;
   content: "";
-}
-
-.brand-mark::before {
-  width: 18px;
-  height: 13px;
-  border: 1.5px solid currentColor;
-  border-radius: 4px;
-}
-
-.brand-mark::after {
-  margin-left: 2px;
-  border-block: 3.5px solid transparent;
-  border-left: 5px solid currentColor;
 }
 
 .site-tabs {
@@ -816,8 +774,10 @@ button:disabled,
     padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 12px);
   }
 
+  /* The tabs move to the bottom, which leaves nothing to show at the top. */
   .site-header {
-    min-height: 64px;
+    min-height: 0;
+    border-bottom: 0;
   }
 
   .site-tabs {

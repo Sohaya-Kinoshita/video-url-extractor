@@ -80,6 +80,16 @@ const RELATIVE_VIDEO_RE = new RegExp(
   "gi",
 );
 
+// Cloudflare reports these when the site itself cannot be reached safely.
+const SITE_ERRORS = {
+  526: "サイトの証明書が正しくないため、安全に接続できません（HTTP 526）。閉鎖されたか、別のサイトに変わった可能性があります。",
+  530: "サイトの接続先が見つかりません（HTTP 530）。閉鎖されたか、一時的に止まっている可能性があります。",
+};
+
+export function isSiteUnreachable(httpStatus) {
+  return Object.hasOwn(SITE_ERRORS, httpStatus);
+}
+
 export function validatePageUrl(value) {
   const rawUrl = String(value || "").trim();
   let url;
@@ -247,7 +257,7 @@ async function fetchNavigationPage(url, fetchImpl, allowMedia) {
 
   if (!response.ok) {
     await response.body?.cancel();
-    const error = httpError(`取得先ページがHTTP ${response.status} を返しました。`, 502);
+    const error = httpError(SITE_ERRORS[response.status] || `取得先ページがHTTP ${response.status} を返しました。`, 502);
     error.httpStatus = response.status;
     error.retryable = response.status === 520 && !response.headers.has("Retry-After");
     throw error;
@@ -284,6 +294,7 @@ async function fetchNavigationPage(url, fetchImpl, allowMedia) {
 export function extractVideoUrls(html, pageUrl) {
   const candidates = [
     ...extractFromTags(html, pageUrl),
+    ...extractFromInlineJson(html, pageUrl),
     ...extractFromText(html, pageUrl),
   ];
   const deduped = new Map();
@@ -292,8 +303,9 @@ export function extractVideoUrls(html, pageUrl) {
     const existing = deduped.get(candidate.url);
     if (!existing) {
       deduped.set(candidate.url, candidate);
-    } else if (!existing.title && candidate.title) {
-      existing.title = candidate.title;
+    } else {
+      if (!existing.title && candidate.title) existing.title = candidate.title;
+      if (!existing.thumbnailUrl && candidate.thumbnailUrl) existing.thumbnailUrl = candidate.thumbnailUrl;
     }
   }
 
@@ -386,6 +398,28 @@ function extractDirectoryLinks(html, pageUrl) {
   return links;
 }
 
+// Newer directory pages load the same file rows from their own site after opening.
+async function fetchDirectoryList(url, fetchImpl, html) {
+  const code = url.pathname.match(/^\/d\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+  if (!code || !/fetch\(\s*["']\/api\/d\/["']/.test(html)) return [];
+  const listUrl = new URL(`/api/d/${code}`, url).href;
+  let files;
+  try {
+    const response = await fetchImpl(listUrl, { headers: { Accept: "application/json", "User-Agent": PAGE_USER_AGENT }, redirect: "manual" });
+    if (!response.ok) { await response.body?.cancel(); return []; }
+    ({ files } = await response.json());
+  } catch { return []; }
+  const links = new Map();
+  for (const file of Array.isArray(files) ? files : []) {
+    const target = typeof file?.target_url === "string" ? normalizeUrl(file.target_url, listUrl) : null;
+    if (!target || links.has(target) || links.size >= 100) continue;
+    try { validatePageUrl(target); } catch { continue; }
+    links.set(target, { url: target, title: normalizeVideoTitle(file.file_name),
+      thumbnailUrl: typeof file.thumb_url === "string" ? normalizeThumbnailUrl(file.thumb_url, listUrl) : "" });
+  }
+  return [...links.values()];
+}
+
 async function extractDirectoryVideos(links, fetchImpl) {
   const results = Array.from({ length: links.length }, () => []);
   await Promise.all(Array.from({ length: Math.min(3, links.length) }, async (_, worker) => {
@@ -411,6 +445,8 @@ export async function extractKnownProviderUrls(pageUrl, fetchImpl = fetch, html 
   const url = new URL(pageUrl);
   const directoryLinks = extractDirectoryLinks(html, pageUrl);
   if (directoryLinks.length) return extractDirectoryVideos(directoryLinks, fetchImpl);
+  const listedLinks = await fetchDirectoryList(url, fetchImpl, html);
+  if (listedLinks.length) return extractDirectoryVideos(listedLinks, fetchImpl);
   const gofileResults = await extractGofileUrls(url, pageUrl, fetchImpl);
   if (gofileResults.length) {
     return gofileResults;
@@ -993,7 +1029,7 @@ function extractFromJson(value, pageUrl, source) {
         typeof item.landingPage === "string"
           ? item.landingPage
           : inheritedLandingPage;
-      const title = normalizeVideoTitle(item.title) || normalizeVideoTitle(item.videoTitle) || inheritedTitle;
+      const title = [item.title, item.videoTitle, item.name, item.fileName].map(normalizeVideoTitle).find(Boolean) || inheritedTitle;
       for (const [childKey, child] of Object.entries(item)) {
         // A video's alternate formats share its title. Other nested records have their own metadata.
         const belongsToVideo = typeof child === "string" || /^(?:sources|formats|renditions)$/i.test(childKey);
@@ -1001,6 +1037,16 @@ function extractFromJson(value, pageUrl, source) {
       }
     }
   }
+}
+
+// Pages often embed their video list as JSON. Reading each record keeps its own name and preview with its URL.
+function extractFromInlineJson(html, pageUrl) {
+  const records = [];
+  for (const [text] of decodeHtmlEntities(html).matchAll(/\{[^{}]*\}/g)) {
+    if (!VIDEO_EXTENSIONS.some((extension) => text.includes(`.${extension}`))) continue;
+    try { records.push(JSON.parse(text)); } catch { /* Scripts and styles also use braces. */ }
+  }
+  return extractFromJson(records, pageUrl, "Page JSON").map(({ landingPage, ...result }) => result);
 }
 
 function isMediaUrlValue(value, key) {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { extractVideoUrls } from "../src/extractor.js";
+import { explorePage } from "../src/explore.js";
+import { createExtractionFetch, extractVideoUrls } from "../src/extractor.js";
 
 const pageUrl = "https://media.example/videos/";
 
@@ -51,4 +52,23 @@ it('lists a video once when a player adds a start position to its URL', () => {
     <iframe src="https://player.example/#/embed/1"></iframe>`, 'https://page.example/a');
   assert.deepEqual(results.map((item) => item.url).sort(),
     ['https://media.example/a.mp4', 'https://media.example/a.mp4?id=1', 'https://player.example/#/embed/1']);
+});
+
+it('reads names and previews from a video list embedded in the page', () => {
+  const results = extractVideoUrls(`<style>.a{color:red}</style><script>const CONFIG = {"caption":"配布ページ","media":[
+    {"type":"video","file":"https://media.example/1/playlist.m3u8","thumbnail":"https://media.example/1/t.jpg","name":"動画121.mp4"},
+    {"type":"video","file":"https:\\/\\/media.example\\/2.mp4","title":"第2話","name":"b.mp4"}]};</script>`, 'https://page.example/a');
+  assert.deepEqual(results.map(({ url, title, thumbnailUrl }) => [url, title, thumbnailUrl]), [
+    ['https://media.example/1/playlist.m3u8', '動画121.mp4', 'https://media.example/1/t.jpg'],
+    ['https://media.example/2.mp4', '第2話', undefined],
+  ]);
+});
+
+it('uses the page title only when the page has a single untitled video', async () => {
+  const explore = async (body, title = '夏の動画') => (await explorePage('https://page.example/watch/a', createExtractionFetch(async () =>
+    new Response(`<head><title>${title}</title></head><body>${body}</body>`, { headers: { 'Content-Type': 'text/html' } })))).results.map((item) => item.title);
+  assert.deepEqual(await explore('<video src="/a.mp4"></video>'), ['夏の動画']);
+  assert.deepEqual(await explore('<video src="/a.mp4" title="前編"></video>'), ['前編']);
+  assert.deepEqual(await explore('<video src="/a.mp4"></video><video src="/b.mp4"></video>'), [undefined, undefined]);
+  assert.deepEqual(await explore('<video src="/a.mp4"></video>', 'page.example'), [undefined]);
 });

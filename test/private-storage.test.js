@@ -280,10 +280,10 @@ it('checks explored pages, deletes only confirmed dead or empty ones, and keeps 
   assert.equal((await f.request('/api/check-page', 'POST', { url: 'https://site.example/watch/ok' })).status, 401);
   await f.login();
   const page = (name) => `https://site.example/watch/${name}`;
-  const names = ['ok', 'gone', 'empty', 'star', 'forbidden', 'offline', 'challenge', 'deadvideos', 'badlink', 'external'];
+  const names = ['ok', 'gone', 'empty', 'star', 'forbidden', 'offline', 'challenge', 'deadvideos', 'badlink', 'external', 'script', 'changed'];
   for (const [index, name] of names.entries()) {
     await f.env.DB.prepare(`INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at)
-      VALUES (?,?,?,?,?)`).bind(page(name), page(name), 7, 1, `2026-01-${10 + index}T00:00:00.000Z`).run();
+      VALUES (?,?,?,?,?)`).bind(page(name), page(name), name === 'changed' ? 7 : 0, 1, `2026-01-${10 + index}T00:00:00.000Z`).run();
   }
   const html = (body, status = 200) => new Response(`<body>${body}</body>`, { status, headers: { 'Content-Type': 'text/html' } });
   t.mock.method(globalThis, 'fetch', async (input) => {
@@ -299,6 +299,7 @@ it('checks explored pages, deletes only confirmed dead or empty ones, and keeps 
       challenge: '<script src="/cdn-cgi/challenge-platform/x.js"></script>',
       deadvideos: '<video src="https://media.example/dead.mp4"></video>',
       badlink: '<a href="/watch/linked">next</a>', external: '<a href="https://blocked.example/a">ad</a>',
+      script: '<script>play({ fallback: "/dead.mp4" })</script>',
     }[pathname.split('/').at(-1)] || 'no videos');
   });
   const list = async () => (await (await f.request('/api/history')).json()).items;
@@ -312,7 +313,7 @@ it('checks explored pages, deletes only confirmed dead or empty ones, and keeps 
     checked[name] = `${data.check.status}${data.deleted ? ' deleted' : ''}`;
   }
   assert.deepEqual(checked, { ok: 'available', gone: 'dead deleted', empty: 'empty deleted', star: 'empty', forbidden: 'unknown',
-    offline: 'unknown', challenge: 'unknown', deadvideos: 'empty deleted', badlink: 'unknown', external: 'empty deleted' });
+    offline: 'unknown', challenge: 'unknown', deadvideos: 'empty deleted', badlink: 'unknown', external: 'empty deleted', script: 'unknown', changed: 'unknown' });
   const items = await list();
   assert.deepEqual(items.map((item) => item.inputUrl), before.filter((url) =>
     !['gone', 'empty', 'deadvideos', 'external'].some((name) => url === page(name))));
@@ -358,11 +359,16 @@ it('deletes a page after HTTP 530 on five separate days in a row, counting each 
   assert.equal((await f.request('/api/extract', 'POST', { url })).status, 200);
   status = 530;
   for (const [index, day] of ['02', '03', '04', '05', '05', '06'].entries()) {
+    status = index % 2 ? 526 : 530; // Both mean that the site cannot be reached.
     assert.deepEqual(await check(`2027-01-${day}T0${index}:00:00Z`), [[1, 2, 3, 4, 4, 5][index], index === 5]);
   }
   await f.request('/api/history', 'PATCH', { url: starred, starred: true });
   for (let day = 7; day <= 12; day++) assert.equal((await check(`2027-01-${String(day).padStart(2, '0')}T01:00:00Z`, starred))[1], false);
   assert.deepEqual((await (await f.request('/api/history')).json()).items.map((entry) => entry.inputUrl), [starred]);
+  status = 526;
+  const failed = await f.request('/api/extract', 'POST', { url });
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error, /証明書/);
 });
 
 it('does not treat provider API failures as a page without videos', async (t) => {

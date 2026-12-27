@@ -70,6 +70,19 @@ it('resolves signed file rows through public HTML players, keeping thumbnails an
   assert.ok(results.every((item) => item.sourcePage.startsWith('https://directory.example/lp/')));
 });
 
+it('reads a directory whose rows are loaded from its own list API', async () => {
+  const html = `<div id="file-list"></div><script>fetch('/api/d/' + encodeURIComponent("1234"))</script>`;
+  const results = await extractPageVideos(html, 'https://directory.example/d/1234', async (url) => {
+    const { pathname } = new URL(url);
+    if (pathname === '/api/d/1234') return Response.json({ files: [
+      { file_name: '夏の動画.mp4', target_url: '/lp/1', thumb_url: '/t/1.jpg' }, { file_name: 'x', target_url: 'http://127.0.0.1/a' }, {}] });
+    assert.equal(pathname, '/lp/1');
+    return new Response('<video src="https://cdn.example/1.mov"></video>', { headers: { 'Content-Type': 'text/html' } });
+  });
+  assert.deepEqual(results.map(({ url, title, thumbnailUrl }) => [url, title, thumbnailUrl]),
+    [['https://cdn.example/1.mov', '夏の動画.mp4', 'https://directory.example/t/1.jpg']]);
+});
+
 it('accepts a real media redirect without reading video bytes', async () => {
   let canceled = false;
   const results = await extractPageVideos(row('movie.mp4'), 'https://directory.example/d/1234', async (url) => {

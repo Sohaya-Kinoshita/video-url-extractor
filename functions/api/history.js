@@ -1,4 +1,5 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
+import { isSiteUnreachable } from '../../src/extractor.js';
 import { deleteExploration, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
@@ -60,7 +61,7 @@ async function readExplorations(db, params) {
     scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url,
     linkCheck: row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
       message: row.check_message, checkedAt: row.checked_at,
-      ...(row.check_http_status === 530 ? { unreachableDays: row.unreachable_days ?? 1 } : {}) } : null }));
+      ...(isSiteUnreachable(row.check_http_status) ? { unreachableDays: row.unreachable_days ?? 1 } : {}) } : null }));
   const last = results[49];
   return json({ items, cursor: results.length > 50 ? JSON.stringify([displayOrder ? last.first_search_at : last.latest_at, last.input_url]) : null });
 }

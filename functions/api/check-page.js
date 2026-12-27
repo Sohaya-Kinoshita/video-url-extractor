@@ -13,11 +13,11 @@ export async function onRequestPost({ request, env }) {
     if (!saved) fail('探索したページの履歴が見つかりません。', 404);
 
     const budget = createExtractionFetch();
-    const { check, page } = await checkPage(validatePageUrl(url), budget);
+    const { check, page } = await checkPage(validatePageUrl(url), budget, saved.previousCount);
     const unreachableDays = await countUnreachableDays(env.DB, url, check);
     if (unreachableDays) {
       check.unreachableDays = unreachableDays;
-      check.message = `サイトの接続先が見つかりません（${unreachableDays}日目）。別々の日に${UNREACHABLE_DAYS_LIMIT}回続くと削除します。`;
+      check.message += `${unreachableDays}日目です。別々の日に${UNREACHABLE_DAYS_LIMIT}回続くと削除します。`;
     }
     if ((['dead', 'empty'].includes(check.status) || unreachableDays >= UNREACHABLE_DAYS_LIMIT) && !saved.starred) {
       await deleteExploration(env.DB, url);

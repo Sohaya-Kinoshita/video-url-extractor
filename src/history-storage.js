@@ -1,3 +1,5 @@
+import { isSiteUnreachable } from './extractor.js';
+
 const readyDatabases = new WeakSet();
 
 const historySchema = {
@@ -129,10 +131,10 @@ export function inferThumbnailUrl(value) {
 
 export async function findExploration(db, url) {
   await ensureHistoryDetails(db);
-  const row = await db.prepare(`SELECT MAX(time) AS latest_at, EXISTS (SELECT 1 FROM analysis_favorites WHERE url = ?) AS starred
-    FROM (SELECT created_at AS time FROM extraction_history WHERE input_url = ?
-      UNION ALL SELECT latest_at FROM exploration_totals WHERE input_url = ?)`).bind(url, url, url).first();
-  return row?.latest_at ? { latestAt: row.latest_at, starred: !!row.starred } : null;
+  const row = await db.prepare(`SELECT MAX(time) AS latest_at, MAX(count) AS previous_count, EXISTS (SELECT 1 FROM analysis_favorites WHERE url = ?) AS starred
+    FROM (SELECT created_at AS time, result_count AS count FROM extraction_history WHERE input_url = ?
+      UNION ALL SELECT latest_at, result_count FROM exploration_totals WHERE input_url = ?)`).bind(url, url, url).first();
+  return row?.latest_at ? { latestAt: row.latest_at, previousCount: row.previous_count, starred: !!row.starred } : null;
 }
 
 function setUnreachableDays(db, url, days, lastDay) {
@@ -142,9 +144,9 @@ function setUnreachableDays(db, url, days, lastDay) {
 
 const japaneseDay = (time) => new Date(Date.parse(time) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-// Counts the separate days (Japan time) in a row on which the check returned HTTP 530.
+// Counts the separate days (Japan time) in a row on which the site could not be reached (HTTP 526 or 530).
 export async function countUnreachableDays(db, url, check) {
-  if (check.httpStatus !== 530) {
+  if (!isSiteUnreachable(check.httpStatus)) {
     await setUnreachableDays(db, url, 0, '').run();
     return 0;
   }
@@ -152,7 +154,7 @@ export async function countUnreachableDays(db, url, check) {
   let previous = await db.prepare('SELECT days, last_day FROM exploration_unreachable WHERE input_url = ?').bind(url).first();
   if (!previous) {
     // Checks made before days were counted still count as one.
-    const last = await db.prepare('SELECT checked_at FROM exploration_checks WHERE input_url = ? AND http_status = 530').bind(url).first();
+    const last = await db.prepare('SELECT checked_at FROM exploration_checks WHERE input_url = ? AND http_status IN (526, 530)').bind(url).first();
     previous = last ? { days: 1, last_day: japaneseDay(last.checked_at) } : { days: 0, last_day: '' };
   }
   const days = previous.last_day === today ? previous.days : previous.days + 1;

@@ -14,11 +14,19 @@ const VIDEO_CHECK_LIMIT = 5;
 
 export async function explorePage(targetUrl, budget) {
   const { html, pageUrl } = await fetchInitialPage(targetUrl, budget.fetch);
-  const primaryResults = (await extractPageVideos(html, pageUrl, budget.fetch))
+  const primaryResults = titleOnlyVideo(await extractPageVideos(html, pageUrl, budget.fetch), html, pageUrl)
     .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
   const primaryRequests = budget.diagnostics.length;
   const linkedPageResults = await extractLinkedPageResults(html, pageUrl, budget.fetch);
   return { html, pageUrl, primaryRequests, results: dedupeResults([...primaryResults, ...linkedPageResults]) };
+}
+
+// The title of a page names its video only when there is exactly one.
+function titleOnlyVideo(results, html, pageUrl) {
+  if (results.length !== 1 || results[0].title) return results;
+  const { title } = extractPageMetadata(html, pageUrl);
+  const host = new URL(pageUrl).hostname;
+  return title && title.toLowerCase() !== host ? [{ ...results[0], title }] : results;
 }
 
 export function pageDetails(html, pageUrl, results) {
@@ -28,7 +36,7 @@ export function pageDetails(html, pageUrl, results) {
 }
 
 // "dead" and "empty" lead to deletion, so anything that could be a temporary failure must stay "unknown".
-export async function checkPage(targetUrl, budget) {
+export async function checkPage(targetUrl, budget, previousCount = 0) {
   const result = (status, message, httpStatus = null) => ({ status, message, httpStatus, checkedAt: new Date().toISOString() });
   let page;
   try {
@@ -39,12 +47,20 @@ export async function checkPage(targetUrl, budget) {
   }
   const { results } = page;
   if (!results.length) {
+    // Videos that used to be here may only have become unreadable, unless the provider says the link is gone.
+    if (previousCount > 0 && !budget.diagnostics.some((item) => item.providerCode !== undefined)) {
+      return { check: result("unknown", "以前は動画がありましたが、今回は読み取れませんでした。") };
+    }
     return { check: isConclusive(page, budget) ? result("empty", "動画が1つも見つかりませんでした。")
       : result("unknown", `一部の取得に失敗したため、動画の有無を確認できません。${providerCodes(budget)}`) };
   }
   if (results.length <= VIDEO_CHECK_LIMIT && results.every((item) => item.kind !== "embed")) {
     const checks = await Promise.all(results.map((item) => checkVideoLink(item.url, budget.fetch)));
     if (checks.every((check) => check.status === "dead")) {
+      // A path found in script text may be a file name whose real location the player works out later.
+      if (results.some((item) => item.source.startsWith("HTML text scan") || item.source.startsWith("Page JSON"))) {
+        return { check: result("unknown", "動画の場所を特定できないため、リンク切れか確認できません。") };
+      }
       return { check: result("empty", "ページ内の動画がすべてリンク切れです。") };
     }
   }
@@ -110,7 +126,8 @@ async function extractLinkedPageResults(html, pageUrl, fetchImpl) {
         const linkedPage = await fetchHtml(safeUrl, fetchImpl);
         scannedPageCount += 1;
 
-        const results = (await extractPageVideos(linkedPage.html, linkedPage.pageUrl, fetchImpl)).map((result) => ({
+        const videos = await extractPageVideos(linkedPage.html, linkedPage.pageUrl, fetchImpl);
+        const results = titleOnlyVideo(videos, linkedPage.html, linkedPage.pageUrl).map((result) => ({
           ...result,
           source: `${result.source} / リンク先`,
           sourcePage: result.sourcePage || linkedPage.pageUrl,

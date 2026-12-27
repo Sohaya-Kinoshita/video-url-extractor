@@ -41,7 +41,7 @@ describe("extractVideoUrls", () => {
       {
         url: "https://cdn.example.com/movie/index.m3u8",
         kind: "hls",
-        source: "HTML text scan",
+        source: "Page JSON",
       },
     ]);
   });
@@ -218,6 +218,7 @@ describe("extractKnownProviderUrls", () => {
       url: playlistUrl,
       kind: "hls",
       source: "Vilolo media API",
+      title: "最新アプリ「Vinlyze」で無料の続きをチェック.mp4",
     }]);
   });
 

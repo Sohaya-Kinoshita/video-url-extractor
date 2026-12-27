@@ -328,6 +328,26 @@ button:disabled,
   background: var(--background);
 }
 
+.html-fallback {
+  margin-top: 12px;
+}
+
+.html-fallback a {
+  text-decoration: underline;
+}
+
+.html-fallback label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.875rem;
+}
+
+.html-fallback input {
+  max-width: 100%;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
 .status.error:not(:empty) {
   border-color: #603637;
   background: #271719;

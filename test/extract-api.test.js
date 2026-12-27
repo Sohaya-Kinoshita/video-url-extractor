@@ -162,18 +162,47 @@ it("does not immediately retry a 520 with a Retry-After header", async (t) => {
     headers: { "Retry-After": "60" },
   }));
 
-  const response = await extractTestPage();
+  const response = await extractTestPage({ diagnostics: true });
   assert.equal(response.status, 502);
-  assert.match((await response.json()).error, /HTTP 520/);
+  const payload = await response.json();
+  assert.match(payload.error, /HTTP 520/);
+  assert.equal(payload.diagnostics[0].status, 520);
+  assert.equal(payload.diagnostics[0].responseHeaders['retry-after'], '60');
   assert.equal(upstream.mock.callCount(), 1);
 });
 
-function extractTestPage() {
+it("extracts videos from imported HTML using its page URL and makes no upstream requests", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected fetch"); });
+  const response = await extractTestPage({ html: `<!doctype html><html><body>
+    <video title="Example" src="./clip.mp4"></video>
+    <a href="./related">Related page</a>
+  </body></html>`, diagnostics: true });
+
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.scannedPageCount, 1);
+  assert.deepEqual(payload.results.map(({ url, title, sourcePage }) => ({ url, title, sourcePage })), [{
+    url: "https://page.example/watch/clip.mp4",
+    title: "Example",
+    sourcePage: "https://page.example/watch/clip",
+  }]);
+  assert.deepEqual(payload.diagnostics, []);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+it("rejects an invalid or oversized HTML import", async () => {
+  const invalid = await extractTestPage({ html: "not an HTML page" });
+  assert.equal(invalid.status, 400);
+  const oversized = await extractTestPage({ html: `<html>${"x".repeat(2 * 1024 * 1024)}</html>` });
+  assert.equal(oversized.status, 413);
+});
+
+function extractTestPage(body = {}) {
   return onRequestPost({
     request: new Request("https://extractor.example.com/api/extract", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://page.example/watch/clip" }),
+      body: JSON.stringify({ url: "https://page.example/watch/clip", ...body }),
     }),
   });
 }

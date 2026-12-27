@@ -80,19 +80,6 @@ const RELATIVE_VIDEO_RE = new RegExp(
   "gi",
 );
 
-export async function readJsonBody(request) {
-  const contentType = request.headers.get("content-type") || "";
-  if (!contentType.includes("application/json")) {
-    throw httpError("Content-Typeはapplication/jsonにしてください。", 415);
-  }
-
-  try {
-    return await request.json();
-  } catch {
-    throw httpError("JSONの形式を確認してください。", 400);
-  }
-}
-
 export function validatePageUrl(value) {
   const rawUrl = String(value || "").trim();
   let url;
@@ -219,6 +206,12 @@ export function createExtractionFetch(fetchImpl = fetch, limit = 40) {
     }); } catch (error) { diagnostic.error = error.name || 'FetchError'; throw error; }
     diagnostic.status = response.status;
     diagnostic.contentType = response.headers.get('Content-Type') || '';
+    if (response.status >= 500) {
+      for (const name of ['server', 'cf-ray', 'cf-error-type', 'cf-error-origin', 'retry-after']) {
+        const value = response.headers.get(name);
+        if (value) (diagnostic.responseHeaders ??= {})[name] = value;
+      }
+    }
     if (response.ok && /text\/html|application\/xhtml\+xml/i.test(response.headers.get('Content-Type') || '')) scannedPages += 1;
     return response;
   };

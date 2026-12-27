@@ -42,6 +42,11 @@
             </div>
           </form>
           <div id="status" class="status" role="status" aria-live="polite"></div>
+          <div id="html-fallback" class="html-fallback" hidden>
+            <p class="list-note"><a id="html-source-link" target="_blank" rel="noopener noreferrer">元ページを開き</a>、HTML形式で保存してからファイルを選択してください。</p>
+            <label for="html-file">保存したHTMLから探索</label>
+            <input id="html-file" type="file" accept=".html,.htm,text/html" />
+          </div>
         </section>
 
         <section class="results-section" aria-labelledby="results-title">

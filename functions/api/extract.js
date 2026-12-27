@@ -2,26 +2,38 @@ import {
   createExtractionFetch,
   extractPageVideos,
   extractLinkedPageUrls,
+  extractVideoUrls,
   fetchHtml,
   jsonResponse,
-  readJsonBody,
   validatePageUrl,
 } from "../../src/extractor.js";
+import { bodyJson, fail } from "../../src/private-storage.js";
 
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
+const MAX_IMPORTED_HTML_BYTES = 2 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 2 * MAX_IMPORTED_HTML_BYTES + 16 * 1024;
 
 export async function onRequestPost({ request, env }) {
+  const budget = createExtractionFetch();
+  let includeDiagnostics = false;
   try {
-    const body = await readJsonBody(request);
+    const body = await bodyJson(request, MAX_REQUEST_BYTES);
+    includeDiagnostics = body.diagnostics === true;
     const targetUrl = validatePageUrl(body.url);
-    const budget = createExtractionFetch();
-    const { html, pageUrl } = await fetchInitialPage(targetUrl, budget.fetch);
-    const primaryResults = (await extractPageVideos(html, pageUrl, budget.fetch))
-      .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
+    let pageUrl = targetUrl;
+    let results;
+    if (Object.hasOwn(body, "html")) {
+      results = extractImportedPage(body.html, pageUrl);
+    } else {
+      const page = await fetchInitialPage(targetUrl, budget.fetch);
+      pageUrl = page.pageUrl;
+      const primaryResults = (await extractPageVideos(page.html, pageUrl, budget.fetch))
+        .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
+      const linkedPageResults = await extractLinkedPageResults(page.html, pageUrl, budget.fetch);
+      results = dedupeResults([...primaryResults, ...linkedPageResults]);
+    }
 
-    const linkedPageResults = await extractLinkedPageResults(html, pageUrl, budget.fetch);
-    const results = dedupeResults([...primaryResults, ...linkedPageResults]);
     const scannedPageCount = Math.max(1, budget.scannedPages);
 
     let historySaved = false;
@@ -36,7 +48,7 @@ export async function onRequestPost({ request, env }) {
     }
     return jsonResponse({
       historySaved,
-      ...(body.diagnostics === true ? { diagnostics: budget.diagnostics } : {}),
+      ...(includeDiagnostics ? { diagnostics: budget.diagnostics } : {}),
       warnings: budget.limited ? ["探索件数の上限に達したため、一部のリンクを省略しました。必要なページのURLで再探索してください。"] : [],
       pageUrl,
       scannedPageCount,
@@ -45,7 +57,10 @@ export async function onRequestPost({ request, env }) {
     });
   } catch (error) {
     return jsonResponse(
-      { error: error.message || "解析に失敗しました。" },
+      {
+        error: error.message || "解析に失敗しました。",
+        ...(includeDiagnostics ? { diagnostics: budget.diagnostics } : {}),
+      },
       error.status || 500,
     );
   }
@@ -53,6 +68,18 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestGet() {
   return jsonResponse({ error: "POSTでURLを送信してください。" }, 405);
+}
+
+function extractImportedPage(html, pageUrl) {
+  if (typeof html !== "string" || !/<(?:!doctype\s+html\b|html[\s>])/i.test(html)) {
+    fail("元ページをHTML形式で保存して選択してください。");
+  }
+  if (new TextEncoder().encode(html).byteLength > MAX_IMPORTED_HTML_BYTES) {
+    fail("HTMLファイルは2 MBまで読み込めます。", 413);
+  }
+  return extractVideoUrls(html, pageUrl)
+    .filter((result) => result.url !== pageUrl)
+    .map((result) => ({ ...result, sourcePage: pageUrl }));
 }
 
 async function fetchInitialPage(url, fetchImpl) {

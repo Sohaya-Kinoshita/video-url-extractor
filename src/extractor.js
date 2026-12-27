@@ -551,13 +551,10 @@ async function fetchGofileJson(path, params, fetchImpl, options = {}) {
     redirect: "follow",
   });
 
-  if (!response.ok) {
-    return null;
-  }
-
   try {
     const payload = await response.json();
-    return payload?.status === "ok" ? payload : null;
+    fetchImpl.note?.(apiUrl, { providerStatus: String(payload?.status || "") });
+    return response.ok && payload?.status === "ok" ? payload : null;
   } catch {
     return null;
   }
@@ -798,13 +795,27 @@ function usesViloloLocalApi(domain) {
   return domain === "twimg.com.pl";
 }
 
+// Explains why Gofile returned nothing, so that a refusal does not look like a page without videos.
+export function gofileProblem(diagnostics) {
+  const answer = diagnostics.find((item) => item.host === "api.gofile.io" && (item.error || item.status >= 400 || (item.providerStatus && item.providerStatus !== "ok")));
+  if (!answer) return "";
+  if (answer.providerStatus === "error-notPremium") {
+    return "Gofileがこのアプリからの取得を許可していないため、動画を取得できませんでした（有料アカウント限定の応答）。Gofileのページを直接開いてください。";
+  }
+  if (answer.status === 429) return "Gofileへのアクセスが多すぎるため、一時的に制限されています。時間をおいて再探索してください。";
+  if (answer.providerStatus === "error-notFound") return "Gofileで、このフォルダーが見つかりません。";
+  return "Gofileから動画の情報を取得できませんでした。Gofileのページを直接開いて確認してください。";
+}
+
 export function extractLinkedPageUrls(html, pageUrl, limit = 8) {
   const links = [];
-  const seen = new Set([new URL(pageUrl).toString()]);
+  const seen = new Set([new URL(pageUrl).toString().replace(/#(?![!/]).*$/, "")]);
 
   for (const match of html.matchAll(ANCHOR_RE)) {
     const attrs = parseAttrs(match.groups.attrs || "");
-    const linkedUrl = normalizeUrl(attrs.href, pageUrl);
+    const target = normalizeUrl(attrs.href, pageUrl);
+    // Links within a page lead to the same document.
+    const linkedUrl = target?.replace(/#(?![!/]).*$/, "");
     if (!linkedUrl || seen.has(linkedUrl) || shouldSkipLinkedPage(linkedUrl)) {
       continue;
     }

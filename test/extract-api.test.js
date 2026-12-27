@@ -189,3 +189,27 @@ function extractTestPage(body = {}) {
     }),
   });
 }
+
+it("explains why Gofile returned no videos and asks it only once", async (t) => {
+  const url = "https://gofile.io/d/AbCd1234";
+  const extract = async (status, body) => {
+    const requests = [];
+    const mock = t.mock.method(globalThis, "fetch", async (input) => {
+      const { hostname, pathname } = new URL(input);
+      requests.push(pathname);
+      if (hostname === "api.gofile.io") {
+        return pathname === "/accounts" ? Response.json({ status: "ok", data: { token: "guest" } }) : Response.json({ status: body, data: {} }, { status });
+      }
+      return new Response('<a href="#page">Skip</a>', { headers: { "Content-Type": "text/html" } });
+    });
+    const response = await onRequestPost({ request: new Request("https://extractor.example.com/api/extract", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }) });
+    mock.mock.restore();
+    assert.equal(requests.filter((path) => path === "/contents/AbCd1234").length, 1);
+    return (await response.json()).warnings;
+  };
+  assert.match((await extract(401, "error-notPremium"))[0], /許可していない/);
+  assert.match((await extract(429, "error-rateLimit"))[0], /時間をおいて/);
+  assert.match((await extract(404, "error-notFound"))[0], /見つかりません/);
+  assert.deepEqual(await extract(200, "ok"), []);
+});

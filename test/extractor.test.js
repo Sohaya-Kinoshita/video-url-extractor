@@ -186,11 +186,13 @@ describe("extractLinkedPageUrls", () => {
       <a href="https://example.com/movie.mp4">file</a>
       <a href="javascript:void(0)">bad</a>
       <a href="https://cdn4.mvfile.com/WuSf1I">mvfile</a>
+      <a href="#page">skip</a><a href="/watch/1#comments">same page</a><a href="/app#/watch/2">app route</a>
     `;
 
     assert.deepEqual(extractLinkedPageUrls(html, "https://example.com/start"), [
       "https://example.com/watch/1",
       "https://cdn4.mvfile.com/WuSf1I",
+      "https://example.com/app#/watch/2",
     ]);
   });
 });

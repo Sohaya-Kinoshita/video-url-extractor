@@ -32,10 +32,11 @@ https://<your-domain>.dev/sample.html
 https://video.twimg-image.com/jVU9c2
 https://t.co/2YTXpnPofC
 https://twimg.com.pl/d/ZHrNY3
-https://gofile.io/d/65pGBWhc
 https://twitmg.online/d/uypLsJ
 https://video.twimg.jp/d/0604
 ```
+
+`gofile.io` は、フォルダー一覧のAPIを有料アカウント限定にしているため、動画を取得できないことがあります。その場合は理由を画面に表示します。
 
 ## 保存リスト
 

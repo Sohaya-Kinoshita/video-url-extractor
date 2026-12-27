@@ -1,4 +1,4 @@
-import { createExtractionFetch, jsonResponse, validatePageUrl } from "../../src/extractor.js";
+import { createExtractionFetch, gofileProblem, jsonResponse, validatePageUrl } from "../../src/extractor.js";
 import { explorePage, pageDetails } from "../../src/explore.js";
 import { bodyJson, fail } from "../../src/private-storage.js";
 import { recordExploration } from "../../src/history-storage.js";
@@ -25,7 +25,10 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({
       historySaved,
       ...(includeDiagnostics ? { diagnostics: budget.diagnostics } : {}),
-      warnings: budget.limited ? ["探索件数の上限に達したため、一部のリンクを省略しました。必要なページのURLで再探索してください。"] : [],
+      warnings: [
+        budget.limited && "探索件数の上限に達したため、一部のリンクを省略しました。必要なページのURLで再探索してください。",
+        !results.length && gofileProblem(budget.diagnostics),
+      ].filter(Boolean),
       pageUrl,
       scannedPageCount,
       count: results.length,

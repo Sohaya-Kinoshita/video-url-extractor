@@ -3,6 +3,7 @@ import {
   extractPageMetadata,
   extractPageVideos,
   fetchHtml,
+  gofileProblem,
   validatePageUrl,
 } from "./extractor.js";
 import { inferThumbnailUrl } from "./history-storage.js";
@@ -50,6 +51,8 @@ export async function checkPage(targetUrl, budget, previousCount = 0) {
   if (!results.length) {
     const provider = budget.diagnostics.find((item) => PROVIDER_INFO_RE.test(item.path));
     if ([404, 410].includes(provider?.status)) return { check: result("empty", `提供元で動画が見つかりません（HTTP ${provider.status}）。`) };
+    const problem = gofileProblem(budget.diagnostics);
+    if (problem) return { check: result("unknown", problem) };
     // Videos that used to be here may only have become unreadable, unless the provider says the link is gone.
     if (previousCount > 0 && !budget.diagnostics.some((item) => item.providerCode !== undefined)) {
       return { check: result("unknown", `以前は動画がありましたが、今回は読み取れませんでした。${providerFailure(provider)}`) };

@@ -179,6 +179,7 @@ it('collects videos from folders inside a short link, including nested folders a
   };
   const results = await extractKnownProviderUrls('https://cdn.mirror.example/Root12', fetchImpl);
   assert.deepEqual(results.map((item) => item.title), ['top', 'a1', 'a2', 'b1', 'deep']);
+  assert.deepEqual(results.map((item) => item.folder), [undefined, 'FoldA1', 'FoldA1', 'FoldB2', 'FoldA1 / Deep34']);
   assert.equal(results.at(-1).sourcePage, 'https://cdn.mirror.example/vdeep');
   assert.deepEqual(requests.slice(0, 2), ['getInfo Root12 cdn.mirror.example', 'getInfo Root12 mirror.example']);
   // Every list is read once, and folders that point back do not loop.

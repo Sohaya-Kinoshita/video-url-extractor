@@ -475,6 +475,11 @@ button:disabled,
   font-size: 0.8125rem;
 }
 
+.result-folder {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
 .meta--lines {
   flex-direction: column;
   align-items: flex-start;

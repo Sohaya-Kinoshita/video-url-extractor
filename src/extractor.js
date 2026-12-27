@@ -706,7 +706,7 @@ async function extractViloloRelatedUrls(payload, { shortLink, domain }, pageUrl,
   const sortOrder = info.extraInfo?.sortOrder || "3";
   const { hostname, pathname } = new URL(pageUrl);
   const dPath = pathname.startsWith("/d/");
-  const folders = new Map([[rootLink, []]]);
+  const folders = new Map([[rootLink, { name: "", pages: [] }]]);
   // Later pages wait behind newly found folders, so a request limit still leaves something from each folder.
   const queue = [{ link: rootLink, pageNo: 1, depth: 0 }];
 
@@ -726,12 +726,14 @@ async function extractViloloRelatedUrls(payload, { shortLink, domain }, pageUrl,
       );
       const items = Array.isArray(listPayload?.data?.list) ? listPayload.data.list : [];
       if (!items.length) return;
-      folders.get(link)[pageNo - 1] = items;
+      const folder = folders.get(link);
+      folder.pages[pageNo - 1] = items;
 
       for (const item of items) {
         const child = isViloloFolder(item) ? getViloloItemLink(item) : "";
         if (!child || folders.has(child) || depth >= FOLDER_MAX_DEPTH) continue;
-        folders.set(child, []);
+        const name = [item.name, item.title, item.fileName, item.netDiskInfo?.name].map(normalizeVideoTitle).find(Boolean) || child;
+        folders.set(child, { name: folder.name ? `${folder.name} / ${name}` : name, pages: [] });
         queue.push({ link: child, pageNo: 1, depth: depth + 1 });
       }
 
@@ -742,12 +744,14 @@ async function extractViloloRelatedUrls(payload, { shortLink, domain }, pageUrl,
     }));
   }
 
-  return [...folders].flatMap(([link, pages]) => {
+  const seen = new Set();
+  return [...folders].flatMap(([link, { name, pages }]) => {
     const folderPage = link === rootLink ? pageUrl : buildViloloLandingPageUrl(hostname, link, dPath);
     return extractFromJson(pages.flat(), pageUrl, "Vilolo related API").map(({ landingPage, ...result }) => ({
       ...result,
       sourcePage: buildViloloLandingPageUrl(hostname, landingPage, dPath) || folderPage,
-    }));
+      ...(name ? { folder: name } : {}),
+    })).filter((result) => !seen.has(result.url) && seen.add(result.url));
   });
 }
 

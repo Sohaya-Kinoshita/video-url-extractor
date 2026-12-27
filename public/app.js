@@ -125,6 +125,13 @@ function renderResults(results) {
       urlText.title = item.url;
       content.append(urlText);
     }
+    // Only videos found inside a folder of the explored page say where they were.
+    if (item.folder) {
+      const folderText = document.createElement("p");
+      folderText.className = "meta result-folder";
+      folderText.textContent = `フォルダ: ${item.folder}`;
+      content.append(folderText);
+    }
 
     const actions = document.createElement("div");
     actions.className = "action-group split-actions";

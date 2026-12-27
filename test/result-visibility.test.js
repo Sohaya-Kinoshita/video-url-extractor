@@ -118,6 +118,13 @@ it('displays a known video title as text and falls back to the URL for untitled 
   assert.equal(results.querySelectorAll('.result-title').length, 1);
 });
 
+it('names the folder only for videos found inside one', () => {
+  const view = page('extract', [items[0], { ...items[1], folder: '旅行 / 夏' }], {});
+  const [top, inside] = view.document.querySelector('#results').children;
+  assert.equal(top.querySelectorAll('.result-folder').length, 0);
+  assert.equal(inside.querySelectorAll('.result-folder')[0].textContent, 'フォルダ: 旅行 / 夏');
+});
+
 it('opens the selected video and records its URL, title, and source page in history', () => {
   const item = { ...items[1], title: '夏の記録', sourcePage: 'https://page.example/watch', thumbnailUrl: 'https://media.example/preview.webp' };
   const view = page('extract', [item], {});

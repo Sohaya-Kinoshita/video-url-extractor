@@ -275,7 +275,7 @@ it('infers missing Vidly thumbnails in both history views without replacing reco
   assert.equal((await thumbnails('pages'))[sourcePage], `${folder}thumbnail.jpg`);
 });
 
-it('checks explored pages, deletes only confirmed dead or empty ones, and keeps uncertain or starred pages', async (t) => {
+it('checks explored pages and hides the ones that cannot be viewed, except starred pages', async (t) => {
   const f = await fixture(t);
   assert.equal((await f.request('/api/check-page', 'POST', { url: 'https://site.example/watch/ok' })).status, 401);
   await f.login();
@@ -310,22 +310,26 @@ it('checks explored pages, deletes only confirmed dead or empty ones, and keeps 
     const response = await f.request('/api/check-page', 'POST', { url: page(name) });
     assert.equal(response.status, 200, name);
     const data = await response.json();
-    checked[name] = `${data.check.status}${data.deleted ? ' deleted' : ''}`;
+    checked[name] = `${data.check.status}${data.deleted ? ' deleted' : data.hidden ? ' hidden' : ''}`;
   }
-  assert.deepEqual(checked, { ok: 'available', gone: 'dead deleted', empty: 'empty deleted', star: 'empty', forbidden: 'unknown',
-    offline: 'unknown', challenge: 'unknown', deadvideos: 'empty deleted', badlink: 'unknown', external: 'empty deleted', script: 'unknown', changed: 'unknown' });
+  assert.deepEqual(checked, { ok: 'available', gone: 'dead hidden', empty: 'empty hidden', star: 'empty', forbidden: 'unknown hidden',
+    offline: 'unknown hidden', challenge: 'unknown hidden', deadvideos: 'empty hidden', badlink: 'unknown hidden', external: 'empty hidden',
+    script: 'unknown hidden', changed: 'unknown hidden' });
   const items = await list();
-  assert.deepEqual(items.map((item) => item.inputUrl), before.filter((url) =>
-    !['gone', 'empty', 'deadvideos', 'external'].some((name) => url === page(name))));
+  const visible = [page('ok'), page('star')];
+  assert.deepEqual(items.map((item) => item.inputUrl), before.filter((url) => visible.includes(url)));
+  const hidden = await (await f.request('/api/history?hidden=1')).json();
+  assert.deepEqual(hidden.items.map((item) => item.inputUrl), before.filter((url) => !visible.includes(url)));
+  assert.equal(hidden.hiddenCount, names.length - 2);
   const ok = items.find((item) => item.inputUrl === page('ok'));
   assert.deepEqual([ok.count, ok.searchCount, ok.thumbnailUrl, ok.createdAt, ok.linkCheck.status],
     [1, 1, 'https://media.example/ok.jpg', '2026-01-10T00:00:00.000Z', 'available']);
-  assert.equal(items.find((item) => item.inputUrl === page('forbidden')).linkCheck.httpStatus, 403);
-  assert.equal((await f.request('/api/check-page', 'POST', { url: page('gone') })).status, 404);
+  assert.equal(hidden.items.find((item) => item.inputUrl === page('forbidden')).linkCheck.httpStatus, 403);
+  assert.equal((await f.request('/api/check-page', 'POST', { url: page('missing') })).status, 404);
   assert.equal((await f.request('/api/check-page', 'POST', { url: page('ok') }, { Origin: 'https://other.example' })).status, 403);
 });
 
-it('deletes a page after HTTP 530 on five separate days in a row, counting each Japanese day once', async (t) => {
+it('deletes a page that cannot be viewed on five separate days in a row, counting each Japanese day once', async (t) => {
   const f = await fixture(t);
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T01:00:00Z') });
   await f.login();
@@ -349,17 +353,17 @@ it('deletes a page after HTTP 530 on five separate days in a row, counting each 
   assert.deepEqual(await check('2026-12-27T14:59:00Z'), [1, false]);
   assert.deepEqual(await check('2026-12-27T15:01:00Z'), [2, false]);
   assert.deepEqual(await check('2026-12-30T01:00:00Z'), [3, false]);
-  const item = (await (await f.request('/api/history')).json()).items.find((entry) => entry.inputUrl === url);
+  const item = (await (await f.request('/api/history?hidden=1')).json()).items.find((entry) => entry.inputUrl === url);
   assert.equal(item.linkCheck.unreachableDays, 3);
   status = 403;
-  assert.deepEqual(await check('2026-12-31T01:00:00Z'), [undefined, false]);
-  status = 530;
-  assert.deepEqual(await check('2027-01-01T01:00:00Z'), [1, false]);
+  assert.deepEqual(await check('2026-12-31T01:00:00Z'), [4, false]);
+  // Finding videos again, by exploring, ends the run and shows the page.
   status = 200;
   assert.equal((await f.request('/api/extract', 'POST', { url })).status, 200);
+  assert.equal((await (await f.request('/api/history')).json()).items.length, 2);
   status = 530;
   for (const [index, day] of ['02', '03', '04', '05', '05', '06'].entries()) {
-    status = index % 2 ? 526 : 530; // Both mean that the site cannot be reached.
+    status = [530, 526, 404][index % 3]; // Any reason counts.
     assert.deepEqual(await check(`2027-01-${day}T0${index}:00:00Z`), [[1, 2, 3, 4, 4, 5][index], index === 5]);
   }
   await f.request('/api/history', 'PATCH', { url: starred, starred: true });
@@ -384,6 +388,7 @@ it('does not treat provider API failures as a page without videos', async (t) =>
     [() => Response.json({ code: 0, data: { info: { renamed: true } } }), 'unknown'],
     [() => Response.json({ code: 1002003004, data: null }), 'empty'],
     [() => Response.json({ code: 0, data: null }), 'empty'],
+    [() => new Response('', { status: 404 }), 'empty'],
   ];
   for (const [index, [respond, expected]] of responses.entries()) {
     await f.env.DB.prepare(`INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at)
@@ -391,7 +396,7 @@ it('does not treat provider API failures as a page without videos', async (t) =>
     const mock = t.mock.method(globalThis, 'fetch', async (input) => String(input) === url
       ? new Response('<div id="app"></div>', { headers: { 'Content-Type': 'text/html' } }) : respond());
     const data = await (await f.request('/api/check-page', 'POST', { url })).json();
-    assert.deepEqual([data.check.status, data.deleted], [expected, expected === 'empty'], `response ${index}`);
+    assert.deepEqual([data.check.status, data.deleted], [expected, false], `response ${index}`);
     mock.mock.restore();
   }
 });

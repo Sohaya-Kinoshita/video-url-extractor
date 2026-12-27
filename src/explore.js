@@ -11,6 +11,7 @@ import { checkVideoLink } from "./link-check.js";
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
 const VIDEO_CHECK_LIMIT = 5;
+const PROVIDER_INFO_RE = /\/(?:getInfo|api\.php)$/;
 
 export async function explorePage(targetUrl, budget) {
   const { html, pageUrl } = await fetchInitialPage(targetUrl, budget.fetch);
@@ -35,7 +36,7 @@ export function pageDetails(html, pageUrl, results) {
     || results.map((result) => inferThumbnailUrl(result.url)).find(Boolean) || "" };
 }
 
-// "dead" and "empty" lead to deletion, so anything that could be a temporary failure must stay "unknown".
+// "dead" and "empty" are confirmed answers; anything that could be a temporary failure is "unknown".
 export async function checkPage(targetUrl, budget, previousCount = 0) {
   const result = (status, message, httpStatus = null) => ({ status, message, httpStatus, checkedAt: new Date().toISOString() });
   let page;
@@ -47,9 +48,11 @@ export async function checkPage(targetUrl, budget, previousCount = 0) {
   }
   const { results } = page;
   if (!results.length) {
+    const provider = budget.diagnostics.find((item) => PROVIDER_INFO_RE.test(item.path));
+    if ([404, 410].includes(provider?.status)) return { check: result("empty", `提供元で動画が見つかりません（HTTP ${provider.status}）。`) };
     // Videos that used to be here may only have become unreadable, unless the provider says the link is gone.
     if (previousCount > 0 && !budget.diagnostics.some((item) => item.providerCode !== undefined)) {
-      return { check: result("unknown", "以前は動画がありましたが、今回は読み取れませんでした。") };
+      return { check: result("unknown", `以前は動画がありましたが、今回は読み取れませんでした。${providerFailure(provider)}`) };
     }
     return { check: isConclusive(page, budget) ? result("empty", "動画が1つも見つかりませんでした。")
       : result("unknown", `一部の取得に失敗したため、動画の有無を確認できません。${providerCodes(budget)}`) };
@@ -65,6 +68,11 @@ export async function checkPage(targetUrl, budget, previousCount = 0) {
     }
   }
   return { check: result("available", `動画を${results.length}件確認しました。`), page };
+}
+
+function providerFailure(provider) {
+  if (!provider) return "";
+  return `提供元の応答: ${provider.error ? "通信失敗" : `HTTP ${provider.status}`}。`;
 }
 
 function providerCodes({ diagnostics }) {

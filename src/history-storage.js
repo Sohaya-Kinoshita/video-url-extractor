@@ -1,5 +1,3 @@
-import { isSiteUnreachable } from './extractor.js';
-
 const readyDatabases = new WeakSet();
 
 const historySchema = {
@@ -57,16 +55,17 @@ export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnai
       first_at = MIN(exploration_totals.first_at, excluded.first_at),
       latest_at = MAX(exploration_totals.latest_at, excluded.latest_at)`)
     .bind(inputUrl, pageUrl, searches, count, scannedPageCount, thumbnailUrl, time, time);
-  // Reaching the page ends any run of days on which its site could not be found.
-  const reached = setUnreachableDays(db, inputUrl, 0, '');
+  // Finding videos again shows a hidden page and ends its run of days without them.
+  const reached = count > 0 ? [setUnreachableDays(db, inputUrl, 0, ''),
+    db.prepare("DELETE FROM exploration_checks WHERE input_url = ? AND status <> 'available'").bind(inputUrl)] : [];
   if (!title) {
-    await db.batch([record, reached]);
+    await db.batch([record, ...reached]);
     return;
   }
   const rememberTitle = db.prepare(`INSERT INTO history_page_titles (page_url, title, updated_at) VALUES (?, ?, ?)
     ON CONFLICT (page_url) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at
     WHERE excluded.updated_at >= history_page_titles.updated_at`).bind(pageUrl, title, time);
-  await db.batch([record, reached, rememberTitle]);
+  await db.batch([record, ...reached, rememberTitle]);
 }
 
 const CLOUD_SIGNATURE = /^(x-amz-|x-goog-)/i;
@@ -144,17 +143,17 @@ function setUnreachableDays(db, url, days, lastDay) {
 
 const japaneseDay = (time) => new Date(Date.parse(time) + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-// Counts the separate days (Japan time) in a row on which the site could not be reached (HTTP 526 or 530).
+// Counts the separate days (Japan time) in a row on which the page's videos could not be viewed.
 export async function countUnreachableDays(db, url, check) {
-  if (!isSiteUnreachable(check.httpStatus)) {
+  if (check.status === 'available') {
     await setUnreachableDays(db, url, 0, '').run();
     return 0;
   }
   const today = japaneseDay(check.checkedAt);
   let previous = await db.prepare('SELECT days, last_day FROM exploration_unreachable WHERE input_url = ?').bind(url).first();
-  if (!previous) {
+  if (!previous?.days) {
     // Checks made before days were counted still count as one.
-    const last = await db.prepare('SELECT checked_at FROM exploration_checks WHERE input_url = ? AND http_status IN (526, 530)').bind(url).first();
+    const last = await db.prepare('SELECT checked_at FROM exploration_checks WHERE input_url = ? AND status <> \'available\'').bind(url).first();
     previous = last ? { days: 1, last_day: japaneseDay(last.checked_at) } : { days: 0, last_day: '' };
   }
   const days = previous.last_day === today ? previous.days : previous.days + 1;

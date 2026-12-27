@@ -86,10 +86,6 @@ const SITE_ERRORS = {
   530: "サイトの接続先が見つかりません（HTTP 530）。閉鎖されたか、一時的に止まっている可能性があります。",
 };
 
-export function isSiteUnreachable(httpStatus) {
-  return Object.hasOwn(SITE_ERRORS, httpStatus);
-}
-
 export function validatePageUrl(value) {
   const rawUrl = String(value || "").trim();
   let url;

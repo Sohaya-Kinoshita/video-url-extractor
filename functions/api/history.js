@@ -1,5 +1,4 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
-import { isSiteUnreachable } from '../../src/extractor.js';
 import { deleteExploration, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
@@ -24,6 +23,9 @@ function readCursor(cursor, types) {
   }
   return values;
 }
+
+// Pages whose videos could not be viewed at the last check stay out of the list unless they are starred.
+const HIDDEN = "(f.url IS NULL AND c.status IS NOT NULL AND c.status <> 'available')";
 
 async function readExplorations(db, params) {
   const displayOrder = params.get('order') === 'display';
@@ -52,7 +54,7 @@ async function readExplorations(db, params) {
     LEFT JOIN analysis_favorites f ON f.url = h.input_url
     LEFT JOIN history_page_titles t ON t.page_url = h.page_url
     WHERE h.latest_row = 1
-      ${params.get('starred') === '1' ? 'AND f.url IS NOT NULL' : ''}
+      AND ${params.get('starred') === '1' ? 'f.url IS NOT NULL' : params.get('hidden') === '1' ? HIDDEN : `NOT ${HIDDEN}`}
       ${values ? `AND (${time}, h.input_url) ${comparison} (?, ?)` : ''}
     ORDER BY ${time} ${direction}, h.input_url ${direction} LIMIT 51`);
   const { results } = await (values ? statement.bind(...values) : statement).all();
@@ -61,9 +63,13 @@ async function readExplorations(db, params) {
     scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url,
     linkCheck: row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
       message: row.check_message, checkedAt: row.checked_at,
-      ...(isSiteUnreachable(row.check_http_status) ? { unreachableDays: row.unreachable_days ?? 1 } : {}) } : null }));
+      ...(row.check_status !== 'available' ? { unreachableDays: row.unreachable_days || 1 } : {}) } : null }));
   const last = results[49];
-  return json({ items, cursor: results.length > 50 ? JSON.stringify([displayOrder ? last.first_search_at : last.latest_at, last.input_url]) : null });
+  const { hidden } = await db.prepare(`SELECT COUNT(*) AS hidden FROM exploration_checks c
+    LEFT JOIN analysis_favorites f ON f.url = c.input_url
+    WHERE ${HIDDEN} AND (EXISTS (SELECT 1 FROM exploration_totals e WHERE e.input_url = c.input_url)
+      OR EXISTS (SELECT 1 FROM extraction_history h WHERE h.input_url = c.input_url))`).first();
+  return json({ items, hiddenCount: hidden, cursor: results.length > 50 ? JSON.stringify([displayOrder ? last.first_search_at : last.latest_at, last.input_url]) : null });
 }
 
 async function readOpenedVideos(db, params) {

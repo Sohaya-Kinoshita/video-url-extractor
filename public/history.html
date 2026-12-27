@@ -31,11 +31,14 @@
                 <option value="display">表示順</option>
               </select>
             </label>
-            <label class="filter-control" id="history-starred-tools"><input type="checkbox" id="history-starred" /> ★付きのみ</label>
+            <div class="history-filters" id="history-filters">
+              <label class="filter-control" id="history-hidden-tools" hidden><input type="checkbox" id="history-hidden" /> <span id="history-hidden-label">非表示のページ</span></label>
+              <label class="filter-control"><input type="checkbox" id="history-starred" /> ★付きのみ</label>
+            </div>
           </div>
           <div id="history-check-tools">
             <div class="list-tools"><button type="button" id="check-pages" class="bulk-check">表示中のリンクを確認</button></div>
-            <p class="list-note">ページの中身を確認し、404・410や、動画が1つもないページは履歴から削除します（以前は動画があったのに読み取れないだけの場合は残します）。サイトに接続できない「HTTP 526・530」は、別々の日に5回続いたら削除します（同じ日の確認は1回と数えます）。★付きと、ほかの「判定不可」は残します。</p>
+            <p class="list-note">ページの中身を確認し、動画を見られないページは一覧から隠します。隠したページは「非表示のページ」で確認できます。別々の日に5回続けて見られなかったら履歴から削除し（同じ日の確認は1回と数えます）、途中で見られるようになれば一覧に戻します。★付きは隠さず、削除もしません。</p>
           </div>
           <div id="history-results" class="results empty"><p>履歴を読み込んでいます…</p></div>
         </section>

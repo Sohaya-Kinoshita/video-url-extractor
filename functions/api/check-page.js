@@ -17,9 +17,9 @@ export async function onRequestPost({ request, env }) {
     const unreachableDays = await countUnreachableDays(env.DB, url, check);
     if (unreachableDays) {
       check.unreachableDays = unreachableDays;
-      check.message += `${unreachableDays}日目です。別々の日に${UNREACHABLE_DAYS_LIMIT}回続くと削除します。`;
+      if (!saved.starred) check.message += ` ${unreachableDays}日目です。別々の日に${UNREACHABLE_DAYS_LIMIT}回続くと削除します。`;
     }
-    if ((['dead', 'empty'].includes(check.status) || unreachableDays >= UNREACHABLE_DAYS_LIMIT) && !saved.starred) {
+    if (unreachableDays >= UNREACHABLE_DAYS_LIMIT && !saved.starred) {
       await deleteExploration(env.DB, url);
       return json({ check, deleted: true });
     }
@@ -31,7 +31,7 @@ export async function onRequestPost({ request, env }) {
         scannedPageCount: Math.max(1, budget.scannedPages), time: saved.latestAt, searches: 0 });
     }
     await recordPageCheck(env.DB, url, check);
-    return json({ check, deleted: false, ...details });
+    return json({ check, deleted: false, hidden: check.status !== 'available' && !saved.starred, ...details });
   } catch (error) {
     return json({ error: error.status ? error.message : 'ページを確認できませんでした。' }, error.status || 503);
   }

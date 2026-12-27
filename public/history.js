@@ -3,18 +3,20 @@ const historyStatus = document.querySelector('#history-status');
 const historyMore = document.querySelector('#history-more');
 const historySort = document.querySelector('#history-sort');
 const starredFilter = document.querySelector('#history-starred');
-const starredTools = document.querySelector('#history-starred-tools');
+const hiddenFilter = document.querySelector('#history-hidden');
 const historyView = new URLSearchParams(location.search).get('view') === 'opened' ? 'opened' : 'pages';
 let historyCursor = null;
 let historyItems = [];
 let latestLoad = 0;
-let deletedPages = 0;
+let hiddenCount = 0;
+let movedPages = { deleted: 0, hidden: 0, shown: 0 };
 
 async function loadHistory(reset = false) {
   const requestId = ++latestLoad;
   historyMore.disabled = true;
   historySort.disabled = true;
   starredFilter.disabled = true;
+  hiddenFilter.disabled = true;
   historyStatus.textContent = '';
   historyStatus.classList.remove('error');
   try {
@@ -23,9 +25,11 @@ async function loadHistory(reset = false) {
     if (historySort.value === 'display') params.set('order', 'display');
     if (historyView === 'opened') params.set('view', 'opened');
     else if (starredFilter.checked) params.set('starred', '1');
+    else if (hiddenFilter.checked) params.set('hidden', '1');
     const data = await window.videoUrlStorage.api(`/api/history?${params}`);
     if (requestId !== latestLoad) return;
     historyItems = reset ? data.items : [...historyItems, ...data.items];
+    if (historyView === 'pages') showHiddenCount(data.hiddenCount);
     renderHistory();
     historyCursor = data.cursor;
     historyMore.hidden = !historyCursor;
@@ -39,8 +43,15 @@ async function loadHistory(reset = false) {
       historyMore.disabled = false;
       historySort.disabled = false;
       starredFilter.disabled = false;
+      hiddenFilter.disabled = false;
     }
   }
+}
+
+function showHiddenCount(count) {
+  hiddenCount = count;
+  document.querySelector('#history-hidden-label').textContent = `非表示のページ（${count}件）`;
+  document.querySelector('#history-hidden-tools').hidden = !count && !hiddenFilter.checked;
 }
 
 function renderHistory() {
@@ -49,7 +60,9 @@ function renderHistory() {
   if (!historyItems.length) {
     historyResults.className = 'results empty';
     const message = historyView === 'opened' ? '開いた動画はまだありません。'
-      : starredFilter.checked ? '★付きの解析リンクはありません。' : '抽出履歴はまだありません。';
+      : starredFilter.checked ? '★付きの解析リンクはありません。'
+        : hiddenFilter.checked ? '非表示のページはありません。'
+        : hiddenCount ? '表示できるページはありません。「非表示のページ」で確認できます。' : '抽出履歴はまだありません。';
     historyResults.append(textElement('p', '', message));
     return;
   }
@@ -71,6 +84,11 @@ function createPageRow(item) {
   link.href = `/?url=${encodeURIComponent(item.inputUrl)}`;
   const star = window.videoActions.starButton(item, '/api/history', () => {
     for (const other of historyItems) if (other.inputUrl === item.inputUrl) other.starred = item.starred;
+    // Starred pages are never hidden, so a star can move a page between the lists.
+    if (hiddenFilter.checked || (item.linkCheck && item.linkCheck.status !== 'available')) {
+      loadHistory(true);
+      return;
+    }
     if (starredFilter.checked) historyItems = historyItems.filter((other) => other.starred);
     renderHistory();
   });
@@ -86,10 +104,18 @@ function createPageRow(item) {
 }
 
 function applyPageCheck(item, row, data) {
-  if (data.deleted) {
-    deletedPages += 1;
+  const move = data.deleted ? 'deleted' : starredFilter.checked || data.hidden === hiddenFilter.checked ? ''
+    : data.hidden ? 'hidden' : 'shown';
+  if (move) {
+    movedPages[move] += 1;
+    if (move === 'hidden') showHiddenCount(hiddenCount + 1);
+    else if (hiddenFilter.checked) showHiddenCount(Math.max(0, hiddenCount - 1));
     historyStatus.classList.remove('error');
-    historyStatus.textContent = `見られなくなったページを${deletedPages}件削除しました。`;
+    historyStatus.textContent = [
+      movedPages.hidden && `見られないページを${movedPages.hidden}件非表示にしました。`,
+      movedPages.shown && `見られるようになったページを${movedPages.shown}件一覧に戻しました。`,
+      movedPages.deleted && `5日続けて見られなかったページを${movedPages.deleted}件削除しました。`,
+    ].filter(Boolean).join('');
     historyItems = historyItems.filter((other) => other.inputUrl !== item.inputUrl);
     if (row.isConnected && historyItems.length) row.remove();
     else if (!historyItems.length && historyCursor) loadHistory(true);
@@ -239,13 +265,18 @@ document.querySelector(`[data-history-tab="${historyView}"]`).setAttribute('aria
 if (historyView === 'opened') {
   document.querySelector('#history-title').textContent = '開いた動画';
   document.title = document.title.replace('探索したページ', '開いた動画');
-  starredTools.hidden = true;
+  document.querySelector('#history-filters').hidden = true;
   document.querySelector('#history-check-tools').hidden = true;
 }
 const checkPages = document.querySelector('#check-pages');
-checkPages.addEventListener('click', () => { deletedPages = 0; });
+checkPages.addEventListener('click', () => { movedPages = { deleted: 0, hidden: 0, shown: 0 }; });
 window.videoActions.bulkCheck(checkPages, historyResults);
 historyMore.addEventListener('click', () => loadHistory());
 historySort.addEventListener('change', () => loadHistory(true));
-starredFilter.addEventListener('change', () => loadHistory(true));
+for (const [filter, other] of [[starredFilter, hiddenFilter], [hiddenFilter, starredFilter]]) {
+  filter.addEventListener('change', () => {
+    if (filter.checked) other.checked = false;
+    loadHistory(true);
+  });
+}
 loadHistory(true);

@@ -610,6 +610,17 @@ button:disabled,
   min-width: 44px;
 }
 
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-filters[hidden],
+.filter-control[hidden] {
+  display: none;
+}
+
 .history-controls {
   display: flex;
   flex-wrap: wrap;

@@ -80,7 +80,7 @@ function createPageRow(item) {
   const time = new Date(item.createdAt).toLocaleString('ja-JP');
   content.append(textElement('p', 'meta', `探索 ${item.searchCount}回 · 最終 ${time} · 動画${item.count}件`));
 
-  const link = textElement('a', 'download-link', '再探索');
+  const link = textElement('a', 'download-link open-button', '再探索');
   link.href = `/?url=${encodeURIComponent(item.inputUrl)}`;
   const star = window.videoActions.starButton(item, '/api/history', () => {
     for (const other of historyItems) if (other.inputUrl === item.inputUrl) other.starred = item.starred;
@@ -94,12 +94,9 @@ function createPageRow(item) {
   });
   const check = window.videoActions.linkControls(item, content.querySelector('.meta'), (result, data) => applyPageCheck(item, row, data), '/api/check-page');
   const actions = document.createElement('div');
-  actions.className = 'history-actions';
+  actions.className = 'action-group history-actions';
   actions.append(star, link, check, createDeleteButton('pages', item));
-  const body = document.createElement('div');
-  body.className = 'history-body';
-  body.append(content, actions);
-  row.append(body);
+  row.append(content, actions);
   return row;
 }
 
@@ -178,22 +175,19 @@ function createOpenedVideoRow(video) {
   const address = textElement('span', 'url-text history-url', `${url.hostname}${decodedPath(url.pathname)}`);
   address.title = video.url;
   description.append(label, address, textElement('p', 'meta', `開いた回数 ${video.openCount}回 · 最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
-  const open = textElement('button', '', '開く');
+  const open = textElement('button', 'open-button', '開く');
   open.type = 'button';
   open.addEventListener('click', async () => {
     const result = await window.videoActions.openVideo(video, true);
     if (result?.ok) await loadHistory(true);
   });
   const actions = document.createElement('div');
-  actions.className = 'history-actions';
+  actions.className = 'action-group history-actions';
   actions.append(open, createDeleteButton('opened', video));
   const thumbnail = createHistoryThumbnail(video.thumbnailUrl, () => listItem.classList.add('opened-video--without-thumbnail'));
   if (thumbnail) listItem.append(thumbnail);
   else listItem.classList.add('opened-video--without-thumbnail');
-  const body = document.createElement('div');
-  body.className = 'history-body';
-  body.append(description, actions);
-  listItem.append(body);
+  listItem.append(description, actions);
   return listItem;
 }
 
@@ -220,7 +214,7 @@ function createHistoryThumbnail(url, onError) {
   if (!/^https?:\/\//i.test(url || '')) return null;
   const thumbnail = document.createElement('img');
   // Most previews are portrait, so reserve that shape until the real one is known.
-  thumbnail.className = 'thumbnail thumbnail--portrait history-thumbnail';
+  thumbnail.className = 'thumbnail thumbnail--portrait';
   thumbnail.alt = '';
   thumbnail.loading = 'lazy';
   thumbnail.referrerPolicy = 'no-referrer';

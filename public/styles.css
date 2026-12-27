@@ -124,6 +124,7 @@ p {
   font-size: 0.875rem;
   font-weight: 700;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .site-tabs a[aria-current="page"] {
@@ -181,6 +182,19 @@ p {
   height: 5px;
   border-bottom: 1.5px solid currentColor;
   border-left: 1.5px solid currentColor;
+}
+
+.icon--opened::before {
+  inset: 2px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.icon--opened::after {
+  top: 6px;
+  left: 8px;
+  border-block: 4px solid transparent;
+  border-left: 6px solid currentColor;
 }
 
 .icon--paste::before {
@@ -595,12 +609,6 @@ button:disabled,
   min-width: 44px;
 }
 
-.history-views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .history-controls {
   display: flex;
   flex-wrap: wrap;
@@ -626,11 +634,6 @@ button:disabled,
   border: 1px solid var(--border);
   border-radius: 10px;
   font: inherit;
-}
-
-.history-views [aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .history-url {
@@ -796,6 +799,12 @@ button:disabled,
   }
 }
 
+@media (min-width: 640px) and (max-width: 799px) {
+  .site-tabs .icon {
+    display: none;
+  }
+}
+
 @media (max-width: 639px) {
   html {
     scroll-padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 12px);
@@ -822,12 +831,12 @@ button:disabled,
     z-index: 1;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     min-height: calc(var(--tab-height) + env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
-    padding: 5px max(var(--gutter), env(safe-area-inset-right))
-      calc(5px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    padding: 5px max(6px, env(safe-area-inset-right))
+      calc(5px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
     background: #101213;
   }
 
@@ -835,7 +844,7 @@ button:disabled,
     flex-direction: column;
     gap: 2px;
     min-height: 48px;
-    padding: 3px;
-    font-size: 0.75rem;
+    padding: 3px 0;
+    font-size: 0.6875rem;
   }
 }

@@ -4,8 +4,7 @@ const historyMore = document.querySelector('#history-more');
 const historySort = document.querySelector('#history-sort');
 const starredFilter = document.querySelector('#history-starred');
 const starredTools = document.querySelector('#history-starred-tools');
-const viewButtons = [...document.querySelectorAll('[data-history-view]')];
-let historyView = 'pages';
+const historyView = new URLSearchParams(location.search).get('view') === 'opened' ? 'opened' : 'pages';
 let historyCursor = null;
 let historyItems = [];
 let latestLoad = 0;
@@ -15,7 +14,6 @@ async function loadHistory(reset = false) {
   historyMore.disabled = true;
   historySort.disabled = true;
   starredFilter.disabled = true;
-  for (const button of viewButtons) button.disabled = true;
   historyStatus.textContent = '';
   historyStatus.classList.remove('error');
   try {
@@ -40,7 +38,6 @@ async function loadHistory(reset = false) {
       historyMore.disabled = false;
       historySort.disabled = false;
       starredFilter.disabled = false;
-      for (const button of viewButtons) button.disabled = false;
     }
   }
 }
@@ -72,7 +69,6 @@ function createPageRow(item) {
   const link = textElement('a', 'download-link', '再探索');
   link.href = `/?url=${encodeURIComponent(item.inputUrl)}`;
   const star = window.videoActions.starButton(item, '/api/history', () => {
-    if (historyView !== 'pages') return;
     for (const other of historyItems) if (other.inputUrl === item.inputUrl) other.starred = item.starred;
     if (starredFilter.checked) historyItems = historyItems.filter((other) => other.starred);
     renderHistory();
@@ -141,7 +137,7 @@ function createOpenedVideoRow(video) {
   open.type = 'button';
   open.addEventListener('click', async () => {
     const result = await window.videoActions.openVideo(video, true);
-    if (result?.ok && historyView === 'opened') await loadHistory(true);
+    if (result?.ok) await loadHistory(true);
   });
   const actions = document.createElement('div');
   actions.className = 'history-actions';
@@ -166,7 +162,7 @@ function createDeleteButton(view, item) {
     try {
       const body = page ? { view, url: item.inputUrl } : { view, url: item.url, sourcePage: item.sourcePage };
       await window.videoUrlStorage.api('/api/history', { method: 'DELETE', body });
-      if (historyView === view) await loadHistory(true);
+      await loadHistory(true);
     } catch (error) {
       historyStatus.textContent = error.message;
       historyStatus.classList.add('error');
@@ -220,23 +216,12 @@ function textElement(tag, className, text) {
   return element;
 }
 
-for (const button of viewButtons) {
-  button.addEventListener('click', () => {
-    if (historyView === button.dataset.historyView) return;
-    historyView = button.dataset.historyView;
-    for (const viewButton of viewButtons) {
-      viewButton.setAttribute('aria-pressed', String(viewButton === button));
-    }
-    starredTools.hidden = historyView === 'opened';
-    historyItems = [];
-    historyCursor = null;
-    historyMore.hidden = true;
-    historyResults.className = 'results empty';
-    historyResults.replaceChildren(textElement('p', '', '履歴を読み込んでいます…'));
-    loadHistory(true);
-  });
+document.querySelector(`[data-history-tab="${historyView}"]`).setAttribute('aria-current', 'page');
+if (historyView === 'opened') {
+  document.querySelector('#history-title').textContent = '開いた動画';
+  document.title = document.title.replace('探索したページ', '開いた動画');
+  starredTools.hidden = true;
 }
-
 historyMore.addEventListener('click', () => loadHistory());
 historySort.addEventListener('change', () => loadHistory(true));
 starredFilter.addEventListener('change', () => loadHistory(true));

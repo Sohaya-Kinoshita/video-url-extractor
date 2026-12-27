@@ -178,10 +178,14 @@ function createDeleteButton(view, item) {
 function createHistoryThumbnail(url, onError) {
   if (!/^https?:\/\//i.test(url || '')) return null;
   const thumbnail = document.createElement('img');
-  thumbnail.className = 'thumbnail history-thumbnail';
+  // Most previews are portrait, so reserve that shape until the real one is known.
+  thumbnail.className = 'thumbnail thumbnail--portrait history-thumbnail';
   thumbnail.alt = '';
   thumbnail.loading = 'lazy';
   thumbnail.referrerPolicy = 'no-referrer';
+  thumbnail.addEventListener('load', () => {
+    thumbnail.classList.toggle('thumbnail--portrait', thumbnail.naturalHeight > thumbnail.naturalWidth);
+  }, { once: true });
   thumbnail.addEventListener('error', () => {
     thumbnail.remove();
     onError?.();

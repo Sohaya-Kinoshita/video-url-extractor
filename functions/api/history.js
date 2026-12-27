@@ -1,5 +1,5 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
-import { ensureHistoryDetails } from '../../src/history-storage.js';
+import { ensureHistoryDetails, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -108,7 +108,8 @@ export async function onRequestPost({ request, env }) {
         kind = excluded.kind, opened_at = excluded.opened_at
       WHERE excluded.opened_at >= opened_video_history.opened_at`)
       .bind(sourcePage, url, title, kind, openedAt);
-    await env.DB.batch([stats, opened]);
+    const merge = await mergeOlderSignatures(env.DB, { sourcePage, url, title });
+    await env.DB.batch([stats, opened, ...merge]);
     return json({ ok: true });
   } catch (error) {
     return json({ error: error.status ? error.message : '開いた動画を履歴に保存できませんでした。' }, error.status || 503);

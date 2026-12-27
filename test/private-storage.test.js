@@ -203,6 +203,47 @@ it('counts opens per page, keeps thumbnails, and can delete an opened URL indepe
   assert.equal((await (await f.request('/api/saved')).json()).items[0].url, url);
 });
 
+it('merges opens whose URLs differ only by signature, but keeps distinct videos apart', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const sourcePage = 'https://page.example/d/1';
+  const signed = (file, n) => `https://media.example/${file}?X-Amz-Date=${n}&X-Amz-Expires=600&X-Amz-Signature=s${n}`;
+  const open = async (url, extra = {}) => assert.equal(
+    (await f.request('/api/history', 'POST', { url, sourcePage, title: 'clip', ...extra })).status, 200);
+  const list = async (query = '') => (await (await f.request(`/api/history?view=opened${query}`)).json()).items;
+  await list(); // Creates the history tables.
+  // A legacy row without statistics counts as one open.
+  await f.env.DB.prepare(`INSERT INTO opened_video_history (source_page, url, title, kind, opened_at)
+    VALUES (?, ?, ?, ?, ?)`).bind(sourcePage, signed('a.mp4', 1), 'clip', 'file', '2026-01-01T00:00:00.000Z').run();
+  await open('https://other.example/z.mp4', { sourcePage: 'https://page.example/d/2' });
+  await open(signed('a.mp4', 2), { thumbnailUrl: 'https://media.example/a.jpg', displayIndex: 3 });
+  await open(signed('a.mp4', 3), { title: '' });
+  await open(signed('a.mp4', 3));
+  let items = await list('&order=display');
+  assert.equal(items.length, 2);
+  assert.deepEqual({ ...items[0], id: 0, openedAt: '' }, { id: 0, url: signed('a.mp4', 3), title: 'clip', kind: 'file', sourcePage,
+    pageTitle: '', openedAt: '', openCount: 4, thumbnailUrl: 'https://media.example/a.jpg', displayIndex: 3 });
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM opened_video_stats').get().n, 2);
+
+  await open(signed('b.mp4', 1));
+  await open('https://media.example/watch?token=one');
+  await open('https://media.example/watch?token=two');
+  await open('https://media.example/play.mp4?id=1&token=a');
+  await open('https://media.example/play.mp4?id=2&token=a');
+  await open('https://media.example/play.mp4?token=b&id=2&expires=9');
+  await open('https://media.example/list.m3u8?token=a', { title: 'one' });
+  await open('https://media.example/list.m3u8?token=b', { title: 'two' });
+  items = await list();
+  assert.equal(items.length, 9);
+  assert.equal(items.find((item) => item.url.includes('id=2')).openCount, 2);
+  // A signed player page is the same source page.
+  await open('https://media.example/s.mp4?token=1', { sourcePage: 'https://media.example/s.mp4?token=1' });
+  await open('https://media.example/s.mp4?token=2', { sourcePage: 'https://media.example/s.mp4?token=2' });
+  assert.equal((await list()).length, 10);
+  assert.equal((await f.request('/api/history', 'DELETE', { view: 'opened', url: signed('a.mp4', 3), sourcePage })).status, 200);
+  assert.ok((await list()).every((item) => !item.url.includes('/a.mp4')));
+});
+
 it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {
   const f = await fixture(t);
   await f.login();

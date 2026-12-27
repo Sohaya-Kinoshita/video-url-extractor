@@ -58,3 +58,52 @@ export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnai
     WHERE excluded.updated_at >= history_page_titles.updated_at`).bind(pageUrl, title, time);
   await db.batch([record, rememberTitle]);
 }
+
+const CLOUD_SIGNATURE = /^(x-amz-|x-goog-)/i;
+const FILE_SIGNATURE = new Set(['awsaccesskeyid', 'googleaccessid', 'key-pair-id', 'policy', 'signature', 'sig', 'sign',
+  'token', 'expires', 'expire', 'exp', 'e', 'st', 'md5', 'hash', 'hmac', 'hdnts', 'hdnea', 'hdntl', 'auth_key', 'verify']);
+const AZURE_SIGNATURE = new Set(['sv', 'ss', 'srt', 'sr', 'sp', 'se', 'spr', 'sip', 'skoid', 'sktid', 'skt', 'ske', 'sks', 'skv']);
+
+// Identifies a URL without its signature. This is only a comparison key; the signed URL is what gets opened.
+export function unsignedUrl(value) {
+  if (!value) return '';
+  const url = new URL(value);
+  // Generic names such as "token" may select the video unless the path already names a media file.
+  const mediaFile = /\.(mp4|m4v|mov|webm|mkv|avi|m3u8|ts)$/i.test(url.pathname);
+  const azure = url.searchParams.has('sig') && url.searchParams.has('sv');
+  for (const name of new Set(url.searchParams.keys())) {
+    const key = name.toLowerCase();
+    if (CLOUD_SIGNATURE.test(key) || (mediaFile && (FILE_SIGNATURE.has(key) || (azure && AZURE_SIGNATURE.has(key))))) {
+      url.searchParams.delete(name);
+    }
+  }
+  url.searchParams.sort();
+  return url.href;
+}
+
+// Statements that fold rows for older signatures of a video into its current row. Run them after recording the open.
+export async function mergeOlderSignatures(db, { sourcePage, url, title }) {
+  const path = url.split(/[?#]/)[0];
+  const { results } = await db.prepare(`SELECT id, source_page, url, title FROM opened_video_history
+    WHERE (url = ? OR substr(url, 1, length(?) + 1) IN (? || '?', ? || '#')) AND NOT (source_page = ? AND url = ?)
+    ORDER BY id DESC`).bind(path, path, path, path, sourcePage, url).all();
+  const key = unsignedUrl(url);
+  const sourceKey = unsignedUrl(sourcePage);
+  const older = results.filter((row) => unsignedUrl(row.url) === key && unsignedUrl(row.source_page) === sourceKey
+    && (!title || !row.title || row.title === title)).slice(0, 8);
+  return older.flatMap((row) => [
+    db.prepare(`INSERT INTO opened_video_stats (source_page, url, open_count, thumbnail_url, display_index)
+      SELECT ?, ?, COALESCE(d.open_count, 1), COALESCE(d.thumbnail_url, ''), d.display_index
+      FROM opened_video_history o LEFT JOIN opened_video_stats d ON d.source_page = o.source_page AND d.url = o.url
+      WHERE o.id = ? AND o.source_page = ? AND o.url = ?
+      ON CONFLICT (source_page, url) DO UPDATE SET open_count = opened_video_stats.open_count + excluded.open_count,
+        thumbnail_url = COALESCE(NULLIF(opened_video_stats.thumbnail_url, ''), excluded.thumbnail_url),
+        display_index = COALESCE(opened_video_stats.display_index, excluded.display_index)`)
+      .bind(sourcePage, url, row.id, row.source_page, row.url),
+    db.prepare('DELETE FROM opened_video_stats WHERE source_page = ? AND url = ?').bind(row.source_page, row.url),
+    db.prepare('DELETE FROM opened_video_history WHERE id = ? AND source_page = ? AND url = ?').bind(row.id, row.source_page, row.url),
+    // Keep the earliest id so the page keeps its place in display order.
+    db.prepare(`UPDATE opened_video_history SET title = COALESCE(NULLIF(title, ''), ?), id = MIN(id, ?)
+      WHERE source_page = ? AND url = ?`).bind(row.title, row.id, sourcePage, url),
+  ]);
+}

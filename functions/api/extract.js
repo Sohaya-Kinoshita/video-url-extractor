@@ -2,11 +2,13 @@ import {
   createExtractionFetch,
   extractPageVideos,
   extractLinkedPageUrls,
+  extractPageTitle,
   fetchHtml,
   jsonResponse,
   validatePageUrl,
 } from "../../src/extractor.js";
 import { bodyJson, fail } from "../../src/private-storage.js";
+import { rememberPageTitle } from "../../src/history-storage.js";
 
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
@@ -28,12 +30,14 @@ export async function onRequestPost({ request, env }) {
 
     let historySaved = false;
     if (env?.DB) {
+      const createdAt = new Date().toISOString();
       try {
         await env.DB.prepare(`INSERT INTO extraction_history
           (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`)
-          .bind(targetUrl.href || String(targetUrl), pageUrl, results.length,
-            scannedPageCount, new Date().toISOString()).run();
+          .bind(targetUrl, pageUrl, results.length, scannedPageCount, createdAt).run();
         historySaved = true;
+        const title = extractPageTitle(html);
+        if (title) await rememberPageTitle(env.DB, pageUrl, title, createdAt);
       } catch { /* Extraction results remain usable when history storage is unavailable. */ }
     }
     return jsonResponse({

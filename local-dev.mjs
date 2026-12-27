@@ -9,7 +9,7 @@ import { onRequestGet as extractGet, onRequestPost as extractPost } from "./func
 import { onRequest as middleware } from "./functions/_middleware.js";
 import { onRequest as auth } from "./functions/api/auth.js";
 import { onRequest as saved } from "./functions/api/saved.js";
-import { onRequestGet as history, onRequestPatch as historyPatch } from "./functions/api/history.js";
+import { onRequestGet as history, onRequestPatch as historyPatch, onRequestPost as historyPost } from "./functions/api/history.js";
 import { onRequestPost as checkLink } from "./functions/api/check-link.js";
 import { onRequestPost as importSaved } from "./functions/api/import.js";
 import { localD1 } from "./scripts/local-d1.mjs";
@@ -41,6 +41,7 @@ const server = createServer(async (req, res) => {
       if (requestUrl.pathname === '/api/saved') return saved(context);
       if (requestUrl.pathname === '/api/history' && req.method === 'GET') return history(context);
       if (requestUrl.pathname === '/api/history' && req.method === 'PATCH') return historyPatch(context);
+      if (requestUrl.pathname === '/api/history' && req.method === 'POST') return historyPost(context);
       if (requestUrl.pathname === '/api/check-link' && req.method === 'POST') return checkLink(context);
       if (requestUrl.pathname === '/api/import' && req.method === 'POST') return importSaved(context);
       if (requestUrl.pathname === '/api/extract') return req.method === 'POST' ? extractPost(context) : extractGet(context);

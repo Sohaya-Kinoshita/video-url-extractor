@@ -6,7 +6,7 @@ import { onRequest as middleware } from '../functions/_middleware.js';
 import { onRequest as auth } from '../functions/api/auth.js';
 import { onRequest as saved } from '../functions/api/saved.js';
 import { onRequestPost as importSaved } from '../functions/api/import.js';
-import { onRequestGet as historyGet, onRequestPatch as historyPatch } from '../functions/api/history.js';
+import { onRequestGet as historyGet, onRequestPatch as historyPatch, onRequestPost as historyPost } from '../functions/api/history.js';
 import { onRequestPost as checkLink } from '../functions/api/check-link.js';
 import { onRequestPost as extract } from '../functions/api/extract.js';
 
@@ -17,11 +17,12 @@ async function fixture(t) {
   t.after(() => DB.sqlite.close());
   const env = { DB, OWNER_PASSWORD_SHA256: await sha256(password) };
   let cookie = '';
+  const historyHandlers = { GET: historyGet, PATCH: historyPatch, POST: historyPost };
   async function request(path, method = 'GET', body, extra = {}) {
     const req = new Request(origin + path, { method,
       headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...extra },
       body: body === undefined ? undefined : JSON.stringify(body) });
-    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': method === 'PATCH' ? historyPatch : historyGet, '/api/check-link': checkLink, '/api/extract': extract }[new URL(req.url).pathname];
+    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': historyHandlers[method], '/api/check-link': checkLink, '/api/extract': extract }[new URL(req.url).pathname];
     const context = { request: req, env, next: () => handler ? handler(context) : new Response('private page') };
     return middleware(context);
   }
@@ -115,20 +116,56 @@ it('rejects unsafe URLs and invalid imports without partially saving data', asyn
   assert.equal((await f.request('/api/saved', 'POST', { url: `https://media.example/${'x'.repeat(70000)}` })).status, 413);
 });
 
-it('records successful extractions and returns history across sessions, excluding failed extractions', async (t) => {
+it('shows titles for successful extractions and preserves untitled history from older versions', async (t) => {
   const f = await fixture(t);
   await f.login();
-  t.mock.method(globalThis, 'fetch', async () => new Response('<video src="https://media.example/a.mp4"></video>', { headers: { 'Content-Type': 'text/html' } }));
+  await f.env.DB.prepare(`INSERT INTO extraction_history
+    (input_url,page_url,result_count,scanned_page_count,created_at) VALUES (?,?,?,?,?)`)
+    .bind('https://page.example/legacy', 'https://page.example/legacy', 2, 1, '2026-01-01T00:00:00.000Z').run();
+  t.mock.method(globalThis, 'fetch', async () => new Response(`
+    <head><title>Web Player</title><meta property="og:title" content="夏 &amp; 冬 &#x2605;"></head>
+    <body><video src="https://media.example/a.mp4"></video></body>`, { headers: { 'Content-Type': 'text/html' } }));
   const response = await f.request('/api/extract', 'POST', { url: 'https://page.example/watch/video' });
   const payload = await response.json();
   assert.equal(payload.historySaved, true);
   await f.request('/api/extract', 'POST', { url: 'not a URL' });
   await f.login();
   const data = await (await f.request('/api/history')).json();
-  assert.equal(data.items.length, 1);
+  assert.equal(data.items.length, 2);
   assert.equal(data.items[0].inputUrl, 'https://page.example/watch/video');
+  assert.equal(data.items[0].title, '夏 & 冬 ★');
   assert.equal(data.items[0].count, 1);
+  assert.equal(data.items[1].inputUrl, 'https://page.example/legacy');
+  assert.equal(data.items[1].title, '');
+  assert.equal(data.items[1].count, 2);
   assert.equal(data.cursor, null);
+});
+
+it('keeps opened URLs private and deduplicates them per source page while retaining their title', async (t) => {
+  const f = await fixture(t);
+  const sourcePage = 'https://page.example/watch/video';
+  const url = 'https://media.example/clip.mp4?token=abc';
+  const item = { url, sourcePage, title: '夏の動画', kind: 'file' };
+  assert.equal((await f.request('/api/history', 'POST', item)).status, 401);
+  await f.login();
+  t.mock.method(globalThis, 'fetch', async () => new Response('<title>夏の記録</title>', {
+    headers: { 'Content-Type': 'text/html' },
+  }));
+  assert.equal((await f.request('/api/extract', 'POST', { url: sourcePage })).status, 200);
+  assert.equal((await f.request('/api/history', 'POST', item, { Origin: 'https://other.example' })).status, 403);
+  assert.equal((await f.request('/api/history', 'POST', { ...item, url: 'javascript:alert(1)' })).status, 400);
+  for (const click of [item, { ...item, title: '' }, { ...item, sourcePage: 'https://page.example/other' }]) {
+    assert.equal((await f.request('/api/history', 'POST', click)).status, 200);
+  }
+  await f.login();
+  const { items, cursor } = await (await f.request('/api/history?view=opened')).json();
+  assert.equal(items.length, 2);
+  const opened = items.find((entry) => entry.sourcePage === sourcePage);
+  assert.equal(opened.url, url);
+  assert.equal(opened.title, '夏の動画');
+  assert.equal(opened.pageTitle, '夏の記録');
+  assert.equal(items.find((entry) => entry.sourcePage !== sourcePage).pageTitle, '');
+  assert.equal(cursor, null);
 });
 
 it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {

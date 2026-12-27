@@ -50,9 +50,14 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
   let temporary = initialTemporary || { inputUrl: 'https://page.example/watch', results: structuredClone(items) };
   const calls = [];
   const extracted = [];
+  const opened = [];
   const storage = {
     api: async (path, options) => {
       calls.push(path);
+      if (path === '/api/history') {
+        opened.push(structuredClone(options.body));
+        return { ok: true };
+      }
       if (path === '/api/extract') {
         extracted.push(structuredClone(options.body));
         return { pageUrl: options.body.url, results: structuredClone(items), historySaved: true };
@@ -64,6 +69,7 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
     saveTemporaryExtraction: (value) => { temporary = structuredClone(value); },
     readSavedVideos: async () => ({ items: structuredClone(items), cursor: null }),
     localImportNeeded: () => false,
+    openUrl: (url) => { calls.push(url); },
   };
   const context = createContext({ window: { videoUrlStorage: storage }, document, URL, URLSearchParams,
     location: { search: '' }, navigator: { clipboard: { readText: async () => clipboardText } }, setTimeout });
@@ -71,7 +77,7 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
   for (const file of ['video-actions.js', kind === 'saved' ? 'saved.js' : 'app.js']) {
     runInContext(readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8'), context);
   }
-  return { document, calls, extracted, temporary: () => temporary };
+  return { document, calls, extracted, opened, temporary: () => temporary };
 }
 const items = ['dead', 'available', 'unknown'].map((name) => ({ url: `https://media.example/${name}.mp4`, kind: 'file' }));
 const checks = Object.fromEntries(items.map((item, i) => [item.url, ['dead', 'available', 'unknown'][i]]));
@@ -108,6 +114,14 @@ it('displays a known video title as text above its URL and leaves untitled URLs 
   assert.equal(untitled.children[0].children[0].textContent, items[1].url);
   assert.equal(blankTitle.children[0].children[0].textContent, items[2].url);
   assert.equal(results.querySelectorAll('.result-title').length, 1);
+});
+
+it('opens the selected video and records its URL, title, and source page in history', () => {
+  const item = { ...items[1], title: '夏の記録', sourcePage: 'https://page.example/watch' };
+  const view = page('extract', [item], {});
+  view.document.querySelector('#results').querySelectorAll('.open-button')[0].events.get('click')();
+  assert.deepEqual(view.calls, [item.url, '/api/history']);
+  assert.deepEqual(view.opened, [item]);
 });
 
 it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {

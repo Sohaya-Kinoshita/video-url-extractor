@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#090a0b" />
-    <title>抽出履歴 - Video URL Extractor</title>
+    <title>履歴 - Video URL Extractor</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -19,13 +19,18 @@
       </header>
       <main class="page-content">
         <div class="intro">
-          <h1 id="history-title">抽出履歴</h1>
-          <p class="lead">「再探索」で以前のページURLをフォームに戻せます。</p>
+          <h1 id="history-title">履歴</h1>
         </div>
         <p id="history-status" class="status" role="status"></p>
         <section class="results-section" aria-labelledby="history-title">
-          <div class="list-tools">
-            <label class="filter-control"><input type="checkbox" id="history-starred" /> ★付きのみ</label>
+          <div class="history-views" aria-label="表示する履歴" role="group">
+            <button type="button" data-history-view="pages" aria-pressed="true" aria-controls="history-results">探索したページ</button>
+            <button type="button" data-history-view="opened" aria-pressed="false" aria-controls="history-results">開いた動画</button>
+          </div>
+          <div id="history-starred-tools">
+            <div class="list-tools">
+              <label class="filter-control"><input type="checkbox" id="history-starred" /> ★付きのみ</label>
+            </div>
           </div>
           <div id="history-results" class="results empty"><p>履歴を読み込んでいます…</p></div>
         </section>

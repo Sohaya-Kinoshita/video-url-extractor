@@ -585,6 +585,57 @@ button:disabled,
   flex: 1;
 }
 
+.history-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.history-views [aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.history-url {
+  color: var(--muted);
+}
+
+.opened-video-header,
+.opened-video-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.opened-video-header > div,
+.opened-video-list li > div {
+  min-width: 0;
+}
+
+.opened-video-header button,
+.opened-video-list button {
+  flex-shrink: 0;
+}
+
+.opened-video-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opened-video-list li {
+  padding-block: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.opened-video-title {
+  display: block;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
 .delete-button {
   color: var(--danger);
 }

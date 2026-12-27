@@ -93,12 +93,12 @@ function renderSavedVideos(items) {
     const checkButton = window.videoActions.linkControls(item, meta);
 
     const openButton = createButton(item.kind === "hls" ? "MP4" : "再生", "open-button", () => {
-      window.videoUrlStorage.openUrl(item.url);
+      window.videoActions.openVideo(item);
     });
     const saveText = item.kind === "hls" ? "再生" : "保存";
     const saveButton = createButton(saveText, "save-button", (button) => {
       if (item.kind === "hls") {
-        window.videoUrlStorage.openOriginalUrl(item.url);
+        window.videoActions.openVideo(item, true);
         return;
       }
       window.videoUrlStorage.downloadUrl(item.url);

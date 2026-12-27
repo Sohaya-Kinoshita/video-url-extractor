@@ -299,6 +299,29 @@ export function extractVideoUrls(html, pageUrl) {
   return [...deduped.values()];
 }
 
+export function extractPageTitle(html) {
+  const head = html.split(/<body\b/i, 1)[0]
+    .replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  for (const { groups } of head.matchAll(TAG_RE)) {
+    if (groups.closing || groups.tag.toLowerCase() !== "meta") continue;
+    const attrs = parseAttrs(groups.attrs);
+    if ((attrs.property || attrs.name || "").toLowerCase() === "og:title") {
+      const title = normalizePageTitle(attrs.content || "");
+      if (title) return title;
+    }
+  }
+  const title = head.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title\s*>/i)?.[1] || "";
+  return normalizePageTitle(decodeHtmlEntities(title));
+}
+
+function normalizePageTitle(value) {
+  const decoded = value.replace(/&nbsp;/gi, " ").replace(/&#(x[\da-f]+|\d+);/gi, (reference, number) => {
+    const code = /^x/i.test(number) ? Number.parseInt(number.slice(1), 16) : Number(number);
+    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : reference;
+  });
+  return normalizeVideoTitle(decoded);
+}
+
 export async function extractPageVideos(html, pageUrl, fetchImpl = fetch) {
   const candidates = [
     ...(await extractKnownProviderUrls(pageUrl, fetchImpl, html)),

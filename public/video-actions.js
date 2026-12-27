@@ -1,5 +1,23 @@
 (function () {
   const storage = window.videoUrlStorage;
+
+  function openVideo(item, original = false) {
+    if (original) storage.openOriginalUrl(item.url);
+    else storage.openUrl(item.url);
+
+    return storage.api('/api/history', {
+      method: 'POST',
+      keepalive: true,
+      body: { url: item.url, title: item.title, kind: item.kind, sourcePage: item.sourcePage },
+    }).catch(() => {
+      const status = document.querySelector('#saved-status, #history-status, #status');
+      if (status) {
+        status.textContent = '開いた動画を履歴に保存できませんでした。';
+        status.classList.add('error');
+      }
+    });
+  }
+
   function starButton(item, path, onChange = () => {}) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -78,5 +96,5 @@
       } finally { button.disabled = false; button.textContent = '表示中のリンクを確認'; }
     });
   }
-  window.videoActions = { starButton, linkControls, bulkCheck };
+  window.videoActions = { openVideo, starButton, linkControls, bulkCheck };
 })();

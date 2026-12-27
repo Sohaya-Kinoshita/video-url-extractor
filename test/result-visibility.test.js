@@ -137,8 +137,12 @@ it('offers only play, MP4 for HLS, and remember on extraction results', () => {
   const view = page('extract', [items[0], hls], {});
   const labels = view.document.querySelector('#results').querySelectorAll('.action-group')
     .map((group) => group.children.map((button) => button.textContent));
-  assert.deepEqual(labels, [['再生', '記憶'], ['再生', 'MP4', '記憶']]);
+  assert.deepEqual(labels, [['記憶', '再生'], ['記憶', 'MP4', '再生']]);
   assert.equal(view.document.querySelector('#result-count').textContent, '2件');
+  const [, mp4, play] = view.document.querySelector('#results').querySelectorAll('.action-group')[1].children;
+  play.events.get('click')();
+  mp4.events.get('click')();
+  assert.deepEqual(view.calls.filter((call) => call !== '/api/history'), [`player ${hls.url}`, hls.url]);
 });
 
 it('shows saved titles and falls back to the URL for untitled videos', async () => {

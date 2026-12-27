@@ -127,13 +127,13 @@ function renderResults(results) {
     }
 
     const actions = document.createElement("div");
-    actions.className = "action-group";
+    actions.className = "action-group split-actions";
     const openButton = document.createElement("button");
     openButton.type = "button";
     openButton.className = "open-button";
-    openButton.textContent = item.kind === "hls" ? "MP4" : "再生";
+    openButton.textContent = "再生";
     openButton.addEventListener("click", () => {
-      window.videoActions.openVideo(item, false, results.indexOf(item));
+      window.videoActions.openVideo(item, true, results.indexOf(item));
     });
 
     const rememberButton = document.createElement("button");
@@ -149,17 +149,19 @@ function renderResults(results) {
       finally { rememberButton.disabled = false; }
     });
 
+    actions.append(rememberButton);
     if (item.kind === "hls") {
-      const playButton = document.createElement("button");
-      playButton.type = "button";
-      playButton.textContent = "再生";
-      playButton.title = "変換せず元の形式で再生";
-      playButton.addEventListener("click", () => {
-        window.videoActions.openVideo(item, true, results.indexOf(item));
+      const mp4Button = document.createElement("button");
+      mp4Button.type = "button";
+      mp4Button.textContent = "MP4";
+      mp4Button.addEventListener("click", () => {
+        window.videoActions.openVideo(item, false, results.indexOf(item));
       });
-      actions.append(playButton);
+      actions.append(mp4Button);
+    } else {
+      rememberButton.classList.add("wide-button");
     }
-    actions.append(openButton, rememberButton);
+    actions.append(openButton);
     row.append(content, actions);
     resultsEl.appendChild(row);
   }

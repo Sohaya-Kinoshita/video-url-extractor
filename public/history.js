@@ -93,8 +93,8 @@ function createPageRow(item) {
   });
   window.videoActions.linkStatus(item, meta, (result, data) => applyCheck(item, row, data), '/api/check-page');
   const actions = document.createElement('div');
-  actions.className = 'action-group history-actions';
-  actions.append(link, star, createDeleteButton('pages', item));
+  actions.className = 'action-group split-actions';
+  actions.append(star, createDeleteButton('pages', item), link);
   row.append(content, actions);
   return row;
 }
@@ -138,7 +138,7 @@ function removeRow(row) {
   const card = row.closest('.result-item');
   row.remove();
   // An opened video shares its card with the others from the same page.
-  if (!card.querySelector('.history-actions')) card.remove();
+  if (!card.querySelector('.split-actions')) card.remove();
 }
 
 function renderOpenedVideos() {
@@ -181,8 +181,8 @@ function createOpenedVideoRow(video) {
   window.videoActions.linkStatus(video, meta, (result, data) => applyCheck(video, listItem, data), '/api/check-opened',
     { sourcePage: video.sourcePage });
   const actions = document.createElement('div');
-  actions.className = 'action-group history-actions';
-  actions.append(open, star, createDeleteButton('opened', video));
+  actions.className = 'action-group split-actions';
+  actions.append(star, createDeleteButton('opened', video), open);
   const thumbnail = createHistoryThumbnail(video.thumbnailUrl, () => listItem.classList.add('opened-video--without-thumbnail'));
   if (thumbnail) listItem.append(thumbnail);
   else listItem.classList.add('opened-video--without-thumbnail');

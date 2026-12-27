@@ -24,6 +24,7 @@ const localHash = existsSync(varsPath) ? readFileSync(varsPath, 'utf8').match(/^
 const env = { DB: localD1(path.join(__dirname, '.local/storage.sqlite')), OWNER_PASSWORD_SHA256: process.env.OWNER_PASSWORD_SHA256 || localHash };
 
 const mimeTypes = new Map([
+  [".webmanifest", "application/manifest+json; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],

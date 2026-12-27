@@ -1,2 +1,5 @@
 /vendor/mediabunny-1.62.0.min.mjs
   Content-Type: text/javascript; charset=utf-8
+
+/app.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8

@@ -64,3 +64,12 @@ it('restores the latest extraction in another tab for a day without mixing up ta
   second.saveTemporaryExtraction(result('old', 25));
   assert.equal(tab().readTemporaryExtraction(), null);
 });
+
+it('keeps every page inside the home screen app', () => {
+  const file = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8');
+  const manifest = JSON.parse(file('app.webmanifest'));
+  assert.deepEqual([manifest.start_url, manifest.scope, manifest.display], ['/', '/', 'standalone']);
+  for (const page of ['index', 'saved', 'history', 'mp4', 'login']) {
+    assert.match(file(`${page}.html`), /<link rel="manifest" href="\/app\.webmanifest"/, page);
+  }
+});

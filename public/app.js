@@ -5,10 +5,6 @@ const submitButton = document.querySelector("#submit-button");
 const statusEl = document.querySelector("#status");
 const resultsEl = document.querySelector("#results");
 const countEl = document.querySelector("#result-count");
-const htmlFallback = document.querySelector("#html-fallback");
-const htmlSourceLink = document.querySelector("#html-source-link");
-const htmlFileInput = document.querySelector("#html-file");
-const maxHtmlFileBytes = 2 * 1024 * 1024;
 let currentResults = [];
 window.videoActions.bulkCheck(document.querySelector('#check-results'), resultsEl);
 
@@ -42,14 +38,6 @@ form.addEventListener("submit", (event) => {
   return extract();
 });
 
-urlInput.addEventListener("input", () => { htmlFallback.hidden = true; });
-
-htmlFileInput.addEventListener("change", () => {
-  const file = htmlFileInput.files[0];
-  htmlFileInput.value = "";
-  if (file && !htmlFallback.hidden) return extract(file);
-});
-
 function pasteUrl(text) {
   if (submitButton.disabled) return;
   const url = text.trim();
@@ -62,7 +50,7 @@ function pasteUrl(text) {
   return extract();
 }
 
-async function extract(htmlFile) {
+async function extract() {
   if (submitButton.disabled) return;
 
   const url = urlInput.value.trim();
@@ -70,20 +58,15 @@ async function extract(htmlFile) {
     setStatus("http または https のURLを入力してください。", true);
     return;
   }
-  if (htmlFile?.size > maxHtmlFileBytes) {
-    setStatus("HTMLファイルは2 MBまで読み込めます。", true);
-    return;
-  }
 
-  htmlFallback.hidden = true;
   setLoading(true);
-  setStatus(htmlFile ? "保存したHTMLを解析しています..." : "ページを取得して解析しています...");
+  setStatus("ページを取得して解析しています...");
   renderResults([]);
 
   try {
     const payload = await window.videoUrlStorage.api("/api/extract", {
       method: "POST",
-      body: htmlFile ? { url, html: await htmlFile.text() } : { url },
+      body: { url },
     });
 
     const results = payload.results || [];
@@ -101,10 +84,6 @@ async function extract(htmlFile) {
   } catch (error) {
     renderResults([]);
     setStatus(error.message || "解析に失敗しました。", true);
-    if (htmlFile || error.status === 502 || error.status === 504) {
-      htmlSourceLink.href = url;
-      htmlFallback.hidden = false;
-    }
   } finally {
     setLoading(false);
   }

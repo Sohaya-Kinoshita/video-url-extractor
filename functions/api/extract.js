@@ -2,7 +2,6 @@ import {
   createExtractionFetch,
   extractPageVideos,
   extractLinkedPageUrls,
-  extractVideoUrls,
   fetchHtml,
   jsonResponse,
   validatePageUrl,
@@ -11,29 +10,20 @@ import { bodyJson, fail } from "../../src/private-storage.js";
 
 const LINKED_PAGE_LIMIT = 8;
 const PAGE_RETRY_DELAY_MS = 500;
-const MAX_IMPORTED_HTML_BYTES = 2 * 1024 * 1024;
-const MAX_REQUEST_BYTES = 2 * MAX_IMPORTED_HTML_BYTES + 16 * 1024;
 
 export async function onRequestPost({ request, env }) {
   const budget = createExtractionFetch();
   let includeDiagnostics = false;
   try {
-    const body = await bodyJson(request, MAX_REQUEST_BYTES);
+    const body = await bodyJson(request);
     includeDiagnostics = body.diagnostics === true;
+    if (Object.hasOwn(body, "html")) fail("ページURLだけを送信してください。");
     const targetUrl = validatePageUrl(body.url);
-    let pageUrl = targetUrl;
-    let results;
-    if (Object.hasOwn(body, "html")) {
-      results = extractImportedPage(body.html, pageUrl);
-    } else {
-      const page = await fetchInitialPage(targetUrl, budget.fetch);
-      pageUrl = page.pageUrl;
-      const primaryResults = (await extractPageVideos(page.html, pageUrl, budget.fetch))
-        .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
-      const linkedPageResults = await extractLinkedPageResults(page.html, pageUrl, budget.fetch);
-      results = dedupeResults([...primaryResults, ...linkedPageResults]);
-    }
-
+    const { html, pageUrl } = await fetchInitialPage(targetUrl, budget.fetch);
+    const primaryResults = (await extractPageVideos(html, pageUrl, budget.fetch))
+      .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
+    const linkedPageResults = await extractLinkedPageResults(html, pageUrl, budget.fetch);
+    const results = dedupeResults([...primaryResults, ...linkedPageResults]);
     const scannedPageCount = Math.max(1, budget.scannedPages);
 
     let historySaved = false;
@@ -68,18 +58,6 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestGet() {
   return jsonResponse({ error: "POSTでURLを送信してください。" }, 405);
-}
-
-function extractImportedPage(html, pageUrl) {
-  if (typeof html !== "string" || !/<(?:!doctype\s+html\b|html[\s>])/i.test(html)) {
-    fail("元ページをHTML形式で保存して選択してください。");
-  }
-  if (new TextEncoder().encode(html).byteLength > MAX_IMPORTED_HTML_BYTES) {
-    fail("HTMLファイルは2 MBまで読み込めます。", 413);
-  }
-  return extractVideoUrls(html, pageUrl)
-    .filter((result) => result.url !== pageUrl)
-    .map((result) => ({ ...result, sourcePage: pageUrl }));
 }
 
 async function fetchInitialPage(url, fetchImpl) {

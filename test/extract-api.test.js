@@ -171,30 +171,13 @@ it("does not immediately retry a 520 with a Retry-After header", async (t) => {
   assert.equal(upstream.mock.callCount(), 1);
 });
 
-it("extracts videos from imported HTML using its page URL and makes no upstream requests", async (t) => {
+it("rejects submitted HTML without making an upstream request", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected fetch"); });
-  const response = await extractTestPage({ html: `<!doctype html><html><body>
-    <video title="Example" src="./clip.mp4"></video>
-    <a href="./related">Related page</a>
-  </body></html>`, diagnostics: true });
+  const response = await extractTestPage({ html: '<html><video src="./clip.mp4"></video></html>' });
 
-  assert.equal(response.status, 200);
-  const payload = await response.json();
-  assert.equal(payload.scannedPageCount, 1);
-  assert.deepEqual(payload.results.map(({ url, title, sourcePage }) => ({ url, title, sourcePage })), [{
-    url: "https://page.example/watch/clip.mp4",
-    title: "Example",
-    sourcePage: "https://page.example/watch/clip",
-  }]);
-  assert.deepEqual(payload.diagnostics, []);
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /ページURLだけ/);
   assert.equal(upstream.mock.callCount(), 0);
-});
-
-it("rejects an invalid or oversized HTML import", async () => {
-  const invalid = await extractTestPage({ html: "not an HTML page" });
-  assert.equal(invalid.status, 400);
-  const oversized = await extractTestPage({ html: `<html>${"x".repeat(2 * 1024 * 1024)}</html>` });
-  assert.equal(oversized.status, 413);
 });
 
 function extractTestPage(body = {}) {

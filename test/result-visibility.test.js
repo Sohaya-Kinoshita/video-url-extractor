@@ -38,7 +38,7 @@ class Element {
   }
 }
 
-function page(kind, items, checks, initialTemporary, clipboardText, extractResponse) {
+function page(kind, items, checks, initialTemporary, clipboardText) {
   const elements = new Map();
   const document = {
     createElement: () => new Element(),
@@ -55,7 +55,6 @@ function page(kind, items, checks, initialTemporary, clipboardText, extractRespo
       calls.push(path);
       if (path === '/api/extract') {
         extracted.push(structuredClone(options.body));
-        if (extractResponse) return extractResponse(options.body);
         return { pageUrl: options.body.url, results: structuredClone(items), historySaved: true };
       }
       assert.equal(path, '/api/check-link', 'Visibility must not delete or change saved videos');
@@ -93,26 +92,6 @@ it('starts one extraction for each URL pasted from the field or clipboard button
   assert.equal(input.readOnly, false);
   await view.document.querySelector('#paste-button').events.get('click')();
   assert.deepEqual(view.extracted, [{ url: 'https://page.example/native' }, { url: 'https://page.example/button' }]);
-});
-
-it('offers HTML import after an upstream failure and retries with the same source URL', async () => {
-  const url = 'https://page.example/watch';
-  const html = '<html><video src="https://media.example/available.mp4"></video></html>';
-  const view = page('extract', [], {}, undefined, url, (body) => {
-    if (!body.html) throw Object.assign(new Error('HTTP 520'), { status: 502 });
-    return { pageUrl: body.url, results: [items[1]], historySaved: true };
-  });
-  const fallback = view.document.querySelector('#html-fallback');
-  await view.document.querySelector('#paste-button').events.get('click')();
-  assert.equal(fallback.hidden, false);
-  assert.equal(view.document.querySelector('#html-source-link').href, url);
-
-  const input = view.document.querySelector('#html-file');
-  input.files = [{ size: html.length, text: async () => html }];
-  await input.events.get('change')();
-  assert.deepEqual(view.extracted, [{ url }, { url, html }]);
-  assert.equal(fallback.hidden, true);
-  assert.equal(view.document.querySelector('#result-count').textContent, '1件');
 });
 
 it('displays a known video title as text above its URL and leaves untitled URLs visible', async () => {

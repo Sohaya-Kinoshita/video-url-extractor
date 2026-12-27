@@ -1,6 +1,7 @@
 (function () {
   const STORAGE_KEY = "video-url-extractor:saved-videos";
   const TEMP_EXTRACTION_KEY = "video-url-extractor:temporary-extraction";
+  const SHARED_EXTRACTION_MS = 24 * 60 * 60 * 1000;
 
   function readLocalSavedVideos() {
     try {
@@ -87,10 +88,8 @@
   }
 
   function openUrl(url, download = false) {
-    const href = isHlsUrl(url)
-      ? `/mp4.html?url=${encodeURIComponent(url)}${download ? "&download=1" : ""}`
-      : url;
-    openOriginalUrl(href);
+    if (isHlsUrl(url)) window.location.assign(`/mp4.html?url=${encodeURIComponent(url)}${download ? "&download=1" : ""}`);
+    else openOriginalUrl(url);
   }
 
   function openOriginalUrl(url) {
@@ -120,20 +119,41 @@
     return /iP(hone|ad|od)/.test(navigator.userAgent);
   }
 
+  // This tab's own result comes first; other tabs and a reopened browser get the latest one from the past day.
   function readTemporaryExtraction() {
     try {
-      return JSON.parse(sessionStorage.getItem(TEMP_EXTRACTION_KEY) || "null");
+      const own = JSON.parse(sessionStorage.getItem(TEMP_EXTRACTION_KEY) || "null");
+      if (own) return own;
+    } catch { /* Try the shared copy. */ }
+    const shared = readSharedExtraction();
+    return Date.now() - Date.parse(shared?.savedAt) < SHARED_EXTRACTION_MS ? shared : null;
+  }
+
+  function readSharedExtraction() {
+    try {
+      return JSON.parse(localStorage.getItem(TEMP_EXTRACTION_KEY) || "null");
     } catch {
       return null;
     }
   }
 
   function saveTemporaryExtraction(payload) {
-    sessionStorage.setItem(TEMP_EXTRACTION_KEY, JSON.stringify(payload));
+    const text = JSON.stringify(payload);
+    // An older tab must not replace what was explored later in another one.
+    if (!(Date.parse(readSharedExtraction()?.savedAt) > Date.parse(payload.savedAt))) {
+      try { localStorage.setItem(TEMP_EXTRACTION_KEY, text); } catch { /* This tab still keeps its own copy. */ }
+    }
+    sessionStorage.setItem(TEMP_EXTRACTION_KEY, text);
+  }
+
+  function clearTemporaryExtraction() {
+    sessionStorage.removeItem(TEMP_EXTRACTION_KEY);
+    localStorage.removeItem(TEMP_EXTRACTION_KEY);
   }
 
   window.videoUrlStorage = {
     api,
+    clearTemporaryExtraction,
     importLocalVideos,
     localImportNeeded,
     deleteSavedVideo,

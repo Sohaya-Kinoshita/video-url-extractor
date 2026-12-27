@@ -42,3 +42,25 @@ it('leaves legacy data and the import action available after a partial network f
   await api.importLocalVideos();
   assert.equal(api.localImportNeeded(), false);
 });
+
+it('restores the latest extraction in another tab for a day without mixing up tabs', () => {
+  const area = (data = new Map()) => ({ getItem: (name) => data.get(name) ?? null, setItem: (name, value) => data.set(name, value), removeItem: (name) => data.delete(name) });
+  const localStorage = area();
+  const tab = () => {
+    const context = { window: {}, URL, localStorage, sessionStorage: area() };
+    runInNewContext(readFileSync(new URL('../public/storage.js', import.meta.url), 'utf8'), context);
+    return context.window.videoUrlStorage;
+  };
+  const result = (inputUrl, hoursAgo) => ({ inputUrl, results: [], savedAt: new Date(Date.now() - hoursAgo * 3600000).toISOString() });
+  const [first, second] = [tab(), tab()];
+  first.saveTemporaryExtraction(result('a', 2));
+  assert.equal(tab().readTemporaryExtraction().inputUrl, 'a');
+  second.saveTemporaryExtraction(result('b', 1));
+  first.saveTemporaryExtraction(result('a', 2));
+  assert.equal(first.readTemporaryExtraction().inputUrl, 'a');
+  assert.equal(tab().readTemporaryExtraction().inputUrl, 'b');
+  second.clearTemporaryExtraction();
+  assert.equal(tab().readTemporaryExtraction(), null);
+  second.saveTemporaryExtraction(result('old', 25));
+  assert.equal(tab().readTemporaryExtraction(), null);
+});

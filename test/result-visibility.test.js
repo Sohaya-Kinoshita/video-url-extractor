@@ -70,8 +70,9 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
     readSavedVideos: async () => ({ items: structuredClone(items), cursor: null }),
     localImportNeeded: () => false,
     openUrl: (url) => { calls.push(url); },
+    openOriginalUrl: (url) => { calls.push(`tab ${url}`); },
   };
-  const context = createContext({ window: { videoUrlStorage: storage }, document, URL, URLSearchParams,
+  const context = createContext({ window: { videoUrlStorage: storage, videoPlayer: { canPlay: (url) => !url.endsWith('.unsupported'), open: ({ url }) => { calls.push(`player ${url}`); } } }, document, URL, URLSearchParams,
     location: { search: '' }, navigator: { clipboard: { readText: async () => clipboardText } }, setTimeout });
   document.querySelector('#page-url').validity = { valid: true };
   for (const file of ['video-actions.js', kind === 'saved' ? 'saved.js' : 'app.js']) {
@@ -120,8 +121,14 @@ it('opens the selected video and records its URL, title, and source page in hist
   const item = { ...items[1], title: '夏の記録', sourcePage: 'https://page.example/watch', thumbnailUrl: 'https://media.example/preview.webp' };
   const view = page('extract', [item], {});
   view.document.querySelector('#results').querySelectorAll('.open-button')[0].events.get('click')();
-  assert.deepEqual(view.calls, [item.url, '/api/history']);
+  assert.deepEqual(view.calls, [`player ${item.url}`, '/api/history']);
   assert.deepEqual(view.opened, [{ ...item, displayIndex: 0 }]);
+  for (const [other, expected] of [[{ url: 'https://player.example/embed/1', kind: 'embed' }, 'tab https://player.example/embed/1'],
+    [{ url: 'https://media.example/a.unsupported', kind: 'file' }, 'tab https://media.example/a.unsupported']]) {
+    const otherView = page('extract', [other], {});
+    otherView.document.querySelector('#results').querySelectorAll('.open-button')[0].events.get('click')();
+    assert.equal(otherView.calls[0], expected);
+  }
 });
 
 it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {

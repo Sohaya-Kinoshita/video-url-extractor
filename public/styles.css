@@ -610,6 +610,50 @@ button:disabled,
   min-width: 44px;
 }
 
+.player {
+  width: min(960px, 100%);
+  max-width: none;
+  max-height: 100dvh;
+  margin: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: inherit;
+}
+
+.player::backdrop {
+  background: rgb(0 0 0 / 80%);
+}
+
+.player video {
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  max-height: calc(100dvh - 170px);
+  border-radius: 10px;
+  background: #000;
+}
+
+.player-title {
+  overflow: hidden;
+  margin: 0 0 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-title:empty {
+  display: none;
+}
+
+.player-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
 .history-filters {
   display: flex;
   flex-wrap: wrap;

@@ -8,9 +8,9 @@ const countEl = document.querySelector("#result-count");
 let currentResults = [];
 window.videoActions.bulkCheck(document.querySelector('#check-results'), resultsEl);
 
-restoreTemporaryExtraction();
+const restoredUrl = restoreTemporaryExtraction();
 const requestedUrl = new URLSearchParams(location.search).get("url");
-if (requestedUrl) {
+if (requestedUrl && requestedUrl !== restoredUrl) {
   urlInput.value = requestedUrl;
   setStatus("履歴のURLを入力しました。「探索」で再取得できます。");
 }
@@ -270,12 +270,12 @@ function restoreTemporaryExtraction() {
 
   urlInput.value = temporaryExtraction.inputUrl || "";
   renderResults(temporaryExtraction.results);
-  setStatus(
-    buildExtractedMessage(
-      temporaryExtraction.pageUrl || temporaryExtraction.inputUrl || "前回のURL",
-      temporaryExtraction.scannedPageCount || 1,
-    ),
+  const message = buildExtractedMessage(
+    temporaryExtraction.pageUrl || temporaryExtraction.inputUrl || "前回のURL",
+    temporaryExtraction.scannedPageCount || 1,
   );
+  setStatus(`${message} 前回の結果を表示しています。`);
+  return temporaryExtraction.inputUrl;
 }
 
 function buildExtractedMessage(pageUrl, scannedPageCount) {

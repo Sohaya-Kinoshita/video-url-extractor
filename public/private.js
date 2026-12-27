@@ -3,7 +3,7 @@ document.querySelectorAll('[data-logout]').forEach((button) => {
     button.disabled = true;
     try {
       await window.videoUrlStorage.api('/api/auth', { method: 'DELETE' });
-      sessionStorage.removeItem('video-url-extractor:temporary-extraction');
+      window.videoUrlStorage.clearTemporaryExtraction();
       location.assign('/login.html');
     } catch (error) { button.disabled = false; alert(error.message); }
   });

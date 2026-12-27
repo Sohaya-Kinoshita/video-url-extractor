@@ -2,8 +2,10 @@
   const storage = window.videoUrlStorage;
 
   function openVideo(item, original = false, displayIndex = item.displayIndex) {
-    if (original) storage.openOriginalUrl(item.url);
-    else storage.openUrl(item.url);
+    // Embedded players are whole pages of other sites, so they still need a tab of their own.
+    if (!original && item.kind === 'hls') storage.openUrl(item.url);
+    else if (item.kind !== 'embed' && window.videoPlayer.canPlay(item.url)) window.videoPlayer.open(item);
+    else storage.openOriginalUrl(item.url);
 
     return storage.api('/api/history', {
       method: 'POST',

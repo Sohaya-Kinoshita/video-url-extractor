@@ -142,7 +142,7 @@ it("does not save invalid media as a renamed MP4", async () => {
 
 it("keeps MP4 conversion separate from original playback, preserving signed URLs", () => {
   const opened = [];
-  const context = { window: { open: (...args) => opened.push(args) }, URL };
+  const context = { window: { open: (...args) => opened.push(args), location: { assign: (href) => opened.push([href, "same tab"]) } }, URL };
   runInNewContext(readFileSync(new URL("../public/storage.js", import.meta.url), "utf8"), context);
   const storage = context.window.videoUrlStorage;
   const url = "https://media.example.com/video.m3u8?token=a%2Bb&expires=123";
@@ -152,6 +152,7 @@ it("keeps MP4 conversion separate from original playback, preserving signed URLs
   storage.openOriginalUrl(url);
   assert.equal(opened[0][0], `/mp4.html?url=${encodeURIComponent(url)}`);
   assert.equal(opened[1][0], `/mp4.html?url=${encodeURIComponent(url)}&download=1`);
+  assert.deepEqual(opened.map((args) => args[1]), ["same tab", "same tab", "_blank", "_blank"]);
   assert.equal(opened[2][0], "https://media.example.com/movie.mp4");
   assert.equal(opened[3][0], url);
 });

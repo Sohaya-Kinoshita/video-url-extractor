@@ -21,7 +21,7 @@ function showError(message) {
 }
 
 function waitForStart() {
-  status.textContent = "「変換スタート」を押すとMP4への変換を開始します。";
+  status.textContent = "";
   status.classList.remove("error");
   progress.hidden = true;
   cancel.hidden = true;

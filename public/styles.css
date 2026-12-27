@@ -226,14 +226,6 @@ h1 {
   line-height: 1.25;
 }
 
-.lead {
-  max-width: 38em;
-  margin-top: 9px;
-  color: var(--muted);
-  font-size: 0.9375rem;
-  line-height: 1.75;
-}
-
 .tool-panel {
   padding: clamp(16px, 4vw, 24px);
   border: 1px solid var(--border);
@@ -398,7 +390,7 @@ button:disabled,
   justify-content: flex-end;
 }
 
-.results-section:has(.results.empty) :is(.list-tools--checks, .bulk-check, .list-note) {
+.results-section:has(.results.empty) :is(.list-tools--checks, .bulk-check) {
   display: none;
 }
 
@@ -428,17 +420,6 @@ button:disabled,
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
-}
-
-.list-note,
-.mp4-note {
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.65;
-}
-
-.list-note {
-  margin-bottom: 12px;
 }
 
 .results {
@@ -813,10 +794,6 @@ button:disabled,
 
 .mp4-actions > * {
   flex: 1 1 175px;
-}
-
-.mp4-note {
-  margin-top: 14px;
 }
 
 @media (hover: hover) {

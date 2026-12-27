@@ -12,7 +12,7 @@ const restoredUrl = restoreTemporaryExtraction();
 const requestedUrl = new URLSearchParams(location.search).get("url");
 if (requestedUrl && requestedUrl !== restoredUrl) {
   urlInput.value = requestedUrl;
-  setStatus("履歴のURLを入力しました。「探索」で再取得できます。");
+  setStatus("");
 }
 
 pasteButton.addEventListener("click", async () => {

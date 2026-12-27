@@ -254,7 +254,9 @@ async function fetchNavigationPage(url, fetchImpl, allowMedia) {
 
   if (!response.ok) {
     await response.body?.cancel();
-    throw httpError(`取得先ページがHTTP ${response.status} を返しました。`, 502);
+    const error = httpError(`取得先ページがHTTP ${response.status} を返しました。`, 502);
+    error.retryable = response.status === 520 && !response.headers.has("Retry-After");
+    throw error;
   }
 
   const contentType = response.headers.get("content-type") || "";

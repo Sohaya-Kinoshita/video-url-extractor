@@ -116,3 +116,64 @@ it("scans linked pages even when an older client tries to disable it", async (t)
   assert.equal(payload.scannedPageCount, 2);
   assert.deepEqual(payload.results.map(({ url, sourcePage }) => [url, sourcePage]), [[videoUrl, linkedUrl]]);
 });
+
+it("retries the input page once when the first request returns 520 or times out", async (t) => {
+  const failures = {
+    "HTTP 520": () => new Response(null, { status: 520 }),
+    timeout: () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); },
+  };
+
+  for (const [name, fail] of Object.entries(failures)) {
+    await t.test(name, async (t) => {
+      const upstream = t.mock.method(globalThis, "fetch", async () => {
+        if (upstream.mock.callCount() === 0) return fail();
+        return new Response('<video src="https://media.example/clip.mp4"></video>', {
+          headers: { "Content-Type": "text/html" },
+        });
+      });
+
+      const response = await extractTestPage();
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).results[0].url, "https://media.example/clip.mp4");
+      assert.equal(upstream.mock.callCount(), 2);
+    });
+  }
+});
+
+it("returns a Japanese 504 when the input page still times out during the retry", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => {
+    if (upstream.mock.callCount() === 0) {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }
+    return new Response(new ReadableStream({
+      start(controller) { controller.error(new DOMException("The operation was aborted", "AbortError")); },
+    }), { headers: { "Content-Type": "text/html" } });
+  });
+
+  const response = await extractTestPage();
+  assert.equal(response.status, 504);
+  assert.match((await response.json()).error, /応答が時間内に完了しませんでした/);
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
+it("does not immediately retry a 520 with a Retry-After header", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(null, {
+    status: 520,
+    headers: { "Retry-After": "60" },
+  }));
+
+  const response = await extractTestPage();
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /HTTP 520/);
+  assert.equal(upstream.mock.callCount(), 1);
+});
+
+function extractTestPage() {
+  return onRequestPost({
+    request: new Request("https://extractor.example.com/api/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://page.example/watch/clip" }),
+    }),
+  });
+}

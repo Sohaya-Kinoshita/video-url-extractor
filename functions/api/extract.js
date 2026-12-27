@@ -9,13 +9,14 @@ import {
 } from "../../src/extractor.js";
 
 const LINKED_PAGE_LIMIT = 8;
+const PAGE_RETRY_DELAY_MS = 500;
 
 export async function onRequestPost({ request, env }) {
   try {
     const body = await readJsonBody(request);
     const targetUrl = validatePageUrl(body.url);
     const budget = createExtractionFetch();
-    const { html, pageUrl } = await fetchHtml(targetUrl, budget.fetch);
+    const { html, pageUrl } = await fetchInitialPage(targetUrl, budget.fetch);
     const primaryResults = (await extractPageVideos(html, pageUrl, budget.fetch))
       .map((result) => ({ ...result, sourcePage: result.sourcePage || pageUrl }));
 
@@ -52,6 +53,29 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestGet() {
   return jsonResponse({ error: "POSTでURLを送信してください。" }, 405);
+}
+
+async function fetchInitialPage(url, fetchImpl) {
+  try {
+    return await fetchHtml(url, fetchImpl);
+  } catch (error) {
+    if (!error.retryable && !isPageTimeout(error)) throw error;
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, PAGE_RETRY_DELAY_MS));
+  try {
+    return await fetchHtml(url, fetchImpl);
+  } catch (error) {
+    if (!isPageTimeout(error)) throw error;
+    const timeout = new Error("取得先ページの応答が時間内に完了しませんでした。少し時間をおいて再探索してください。", { cause: error });
+    timeout.status = 504;
+    throw timeout;
+  }
+}
+
+function isPageTimeout(error) {
+  // Fetch may report a timeout as AbortError while consuming the response body.
+  return error.name === "TimeoutError" || error.name === "AbortError";
 }
 
 async function extractLinkedPageResults(html, pageUrl, fetchImpl) {

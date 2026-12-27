@@ -5,8 +5,6 @@ const submitButton = document.querySelector("#submit-button");
 const statusEl = document.querySelector("#status");
 const resultsEl = document.querySelector("#results");
 const countEl = document.querySelector("#result-count");
-let currentResults = [];
-window.videoActions.bulkCheck(document.querySelector('#check-results'), resultsEl);
 
 const restoredUrl = restoreTemporaryExtraction();
 const requestedUrl = new URLSearchParams(location.search).get("url");
@@ -90,22 +88,20 @@ async function extract() {
 }
 
 function renderResults(results) {
-  currentResults = results;
-  const visibleResults = results.filter((item) => item.linkCheck?.status !== "dead");
-  updateResultCount(results.length, visibleResults.length);
+  countEl.textContent = `${results.length}件`;
   resultsEl.innerHTML = "";
 
-  if (!visibleResults.length) {
+  if (!results.length) {
     resultsEl.className = "results empty";
     const empty = document.createElement("p");
-    empty.textContent = results.length ? 'リンク切れの動画をすべて非表示にしました。' : "動画URLはまだ検出されていません。";
+    empty.textContent = "動画URLはまだ検出されていません。";
     resultsEl.appendChild(empty);
     return;
   }
 
   resultsEl.className = "results";
 
-  for (const item of visibleResults) {
+  for (const item of results) {
     const row = document.createElement("article");
     row.className = "result-item";
 
@@ -122,40 +118,16 @@ function renderResults(results) {
       titleText.className = "result-title";
       titleText.textContent = title;
       content.append(titleText);
+    } else {
+      const urlText = document.createElement("span");
+      urlText.className = "url-text";
+      urlText.textContent = formatUrlForDisplay(item.url);
+      urlText.title = item.url;
+      content.append(urlText);
     }
-
-    const urlText = document.createElement("span");
-    urlText.className = "url-text";
-    urlText.textContent = formatUrlForDisplay(item.url);
-    urlText.title = item.url;
-
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.append(createBadge(item.kind), createBadge(item.source));
-    if (item.sourcePage) meta.append(createBadge(new URL(item.sourcePage).hostname));
-
-    content.append(urlText, meta);
 
     const actions = document.createElement("div");
     actions.className = "action-group";
-    const checkButton = window.videoActions.linkControls(item, meta, (check) => {
-      if (currentResults !== results) return;
-      if (check.status === 'dead') {
-        row.remove();
-        updateResultCount(results.length, resultsEl.childElementCount);
-        if (!resultsEl.childElementCount) {
-          resultsEl.className = 'results empty';
-          const empty = document.createElement('p');
-          empty.textContent = 'リンク切れの動画をすべて非表示にしました。';
-          resultsEl.appendChild(empty);
-        }
-      }
-      try {
-        const temporary = window.videoUrlStorage.readTemporaryExtraction();
-        if (temporary) window.videoUrlStorage.saveTemporaryExtraction({ ...temporary, results });
-      } catch { /* Link visibility remains usable if temporary storage is full. */ }
-    });
-
     const openButton = document.createElement("button");
     openButton.type = "button";
     openButton.className = "open-button";
@@ -177,43 +149,20 @@ function renderResults(results) {
       finally { rememberButton.disabled = false; }
     });
 
-    const saveButton = document.createElement("button");
-    saveButton.type = "button";
-    saveButton.className = "save-button";
-    saveButton.textContent = item.kind === "hls" ? "再生" : "保存";
-    if (item.kind === "hls") saveButton.title = "変換せず元の形式で再生";
-    saveButton.addEventListener("click", () => {
-      if (item.kind === "hls") {
-        window.videoActions.openVideo(item, true, results.indexOf(item));
-        return;
-      }
-      window.videoUrlStorage.downloadUrl(item.url);
-      flashButton(saveButton, "開始", "保存");
-    });
-
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "copy-button";
-    copyButton.textContent = "コピー";
-    copyButton.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(item.url);
-      flashButton(copyButton, "完了", "コピー");
-    });
-
     if (item.kind === "hls") {
-      actions.append(saveButton, openButton, rememberButton, copyButton);
-    } else {
-      actions.append(openButton, saveButton, rememberButton, copyButton);
+      const playButton = document.createElement("button");
+      playButton.type = "button";
+      playButton.textContent = "再生";
+      playButton.title = "変換せず元の形式で再生";
+      playButton.addEventListener("click", () => {
+        window.videoActions.openVideo(item, true, results.indexOf(item));
+      });
+      actions.append(playButton);
     }
-    actions.append(checkButton);
+    actions.append(openButton, rememberButton);
     row.append(content, actions);
     resultsEl.appendChild(row);
   }
-}
-
-function updateResultCount(totalCount, visibleCount) {
-  const hiddenCount = totalCount - visibleCount;
-  countEl.textContent = `${visibleCount}件${hiddenCount ? `（リンク切れ${hiddenCount}件を非表示）` : ''}`;
 }
 
 function createThumbnail(src) {
@@ -234,13 +183,6 @@ function createThumbnail(src) {
   if (thumbnail.complete && thumbnail.naturalWidth) applyOrientation();
 
   return thumbnail;
-}
-
-function createBadge(text) {
-  const badge = document.createElement("span");
-  badge.className = "badge";
-  badge.textContent = text;
-  return badge;
 }
 
 function setStatus(message, isError = false) {

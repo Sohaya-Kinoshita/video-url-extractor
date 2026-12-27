@@ -344,11 +344,7 @@ button:disabled,
   margin-bottom: 10px;
 }
 
-.list-tools--checks {
-  justify-content: flex-end;
-}
-
-.results-section:has(.results.empty) :is(.list-tools--checks, .bulk-check) {
+.results-section:has(.results.empty) .bulk-check {
   display: none;
 }
 
@@ -511,6 +507,10 @@ button:disabled,
   font-size: 0.8125rem;
 }
 
+.action-group:not(.history-actions) .wide-button {
+  flex-basis: 100%;
+}
+
 /* History rows have few enough actions to share one line. */
 .history-actions > * {
   flex: 1 1 auto;
@@ -579,10 +579,8 @@ button:disabled,
   display: none;
 }
 
-.player-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
+.player-close {
+  width: 100%;
   margin-top: 10px;
 }
 
@@ -754,7 +752,7 @@ button:disabled,
     grid-column: auto;
   }
 
-  .action-group:not(.history-actions) button {
+  .action-group:not(.history-actions) button:not(.wide-button) {
     flex: 1 1 0;
   }
 }

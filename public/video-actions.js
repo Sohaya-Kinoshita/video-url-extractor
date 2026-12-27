@@ -56,7 +56,7 @@
       const labels = { available: '有効', dead: 'リンク切れ', empty: '動画なし', unknown: '判定不可' };
       badge.className = `badge link-status link-status--${check?.status || 'unchecked'}`;
       badge.textContent = check ? `${labels[check.status] || '判定不可'}${check.httpStatus ? ` (HTTP ${check.httpStatus})` : ''}${check.unreachableDays ? ` ${Math.min(check.unreachableDays, 5)}/5日` : ''} · ${new Date(check.checkedAt).toLocaleString('ja-JP')}` : '未確認';
-      badge.title = check?.message || '「リンク確認」で現在の状態を確認できます。';
+      badge.title = check?.message || 'リンクはまだ確認していません。';
     }
     refresh(item.linkCheck);
     const button = document.createElement('button');
@@ -78,22 +78,23 @@
       } finally { button.disabled = false; button.textContent = 'リンク確認'; }
     };
     button.addEventListener('click', button.checkLink);
+    badge.checkLink = button.checkLink;
     return button;
   }
 
   function bulkCheck(button, container) {
     button.addEventListener('click', async () => {
       button.disabled = true;
-      const buttons = [...container.querySelectorAll('.check-link-button')];
+      const badges = [...container.querySelectorAll('.link-status')];
       let completed = 0;
-      const queue = [...buttons];
+      const queue = [...badges];
       try {
         await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
           while (queue.length) {
             const next = queue.shift();
             if (next.isConnected) await next.checkLink();
             completed++;
-            button.textContent = `確認中… ${completed}/${buttons.length}`;
+            button.textContent = `確認中… ${completed}/${badges.length}`;
           }
         }));
       } finally { button.disabled = false; button.textContent = '表示中のリンクを確認'; }

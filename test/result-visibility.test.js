@@ -38,7 +38,7 @@ class Element {
   }
 }
 
-function page(kind, items, checks, initialTemporary, clipboardText) {
+function page(kind, items, checks, initialTemporary, clipboardText, confirm) {
   const elements = new Map();
   const document = {
     createElement: () => new Element(),
@@ -69,10 +69,11 @@ function page(kind, items, checks, initialTemporary, clipboardText) {
     saveTemporaryExtraction: (value) => { temporary = structuredClone(value); },
     readSavedVideos: async () => ({ items: structuredClone(items), cursor: null }),
     localImportNeeded: () => false,
+    deleteSavedVideo: async (url) => { calls.push(`delete ${url}`); },
     openUrl: (url) => { calls.push(url); },
     openOriginalUrl: (url) => { calls.push(`tab ${url}`); },
   };
-  const context = createContext({ window: { videoUrlStorage: storage, videoPlayer: { canPlay: (url) => !url.endsWith('.unsupported'), open: ({ url }) => { calls.push(`player ${url}`); } } }, document, URL, URLSearchParams,
+  const context = createContext({ window: { confirm, videoUrlStorage: storage, videoPlayer: { canPlay: (url) => !url.endsWith('.unsupported'), open: ({ url }) => { calls.push(`player ${url}`); } } }, document, URL, URLSearchParams,
     location: { search: '' }, navigator: { clipboard: { readText: async () => clipboardText } }, setTimeout });
   document.querySelector('#page-url').validity = { valid: true };
   for (const file of ['video-actions.js', kind === 'saved' ? 'saved.js' : 'app.js']) {
@@ -101,17 +102,17 @@ it('starts one extraction for each URL pasted from the field or clipboard button
   assert.deepEqual(view.extracted, [{ url: 'https://page.example/native' }, { url: 'https://page.example/button' }]);
 });
 
-it('displays a known video title as text above its URL and leaves untitled URLs visible', async () => {
+it('displays a known video title as text and falls back to the URL for untitled videos', async () => {
   const title = '夏の動画 <予告編>';
   const view = page('extract', [{ ...items[0], title }, items[1], { ...items[2], title: '  ' }], {}, { results: [] }, 'https://page.example/watch');
   await view.document.querySelector('#paste-button').events.get('click')();
 
   const results = view.document.querySelector('#results');
   const [titled, untitled, blankTitle] = results.children;
-  const [titleElement, urlElement] = titled.children[0].children;
+  const [titleElement] = titled.children[0].children;
+  assert.equal(titled.children[0].children.length, 1);
   assert.equal(titleElement.className, 'result-title');
   assert.equal(titleElement.textContent, title);
-  assert.equal(urlElement.textContent, items[0].url);
   assert.equal(untitled.children[0].children[0].textContent, items[1].url);
   assert.equal(blankTitle.children[0].children[0].textContent, items[2].url);
   assert.equal(results.querySelectorAll('.result-title').length, 1);
@@ -131,24 +132,44 @@ it('opens the selected video and records its URL, title, and source page in hist
   }
 });
 
-it('hides only confirmed dead extraction results, keeps bulk checking, and remembers visibility on return', async () => {
-  const view = page('extract', items, checks);
-  await view.document.querySelector('#check-results').events.get('click')();
-  assert.equal(view.calls.length, 3);
-  assert.equal(view.document.querySelector('#results').childElementCount, 2);
-  assert.equal(view.document.querySelector('#result-count').textContent, '2件（リンク切れ1件を非表示）');
-  const restored = page('extract', items, checks, view.temporary());
-  assert.equal(restored.document.querySelector('#results').childElementCount, 2);
-  assert.equal(restored.document.querySelector('#result-count').textContent, '2件（リンク切れ1件を非表示）');
+it('offers only play, MP4 for HLS, and remember on extraction results', () => {
+  const hls = { url: 'https://media.example/a.m3u8', kind: 'hls' };
+  const view = page('extract', [items[0], hls], {});
+  const labels = view.document.querySelector('#results').querySelectorAll('.action-group')
+    .map((group) => group.children.map((button) => button.textContent));
+  assert.deepEqual(labels, [['再生', '記憶'], ['再生', 'MP4', '記憶']]);
+  assert.equal(view.document.querySelector('#result-count').textContent, '2件');
 });
 
-it('shows an empty state when every extraction result is dead', async () => {
-  const view = page('extract', [items[0]], checks);
-  const results = view.document.querySelector('#results');
-  await results.querySelectorAll('.check-link-button')[0].checkLink();
-  assert.equal(results.className, 'results empty');
-  assert.equal(results.children[0].textContent, 'リンク切れの動画をすべて非表示にしました。');
-  assert.equal(view.document.querySelector('#result-count').textContent, '0件（リンク切れ1件を非表示）');
+it('shows saved titles and falls back to the URL for untitled videos', async () => {
+  const view = page('saved', [{ ...items[0], title: '夏の記録' }, items[1]], {});
+  await new Promise(setImmediate);
+  const [titled, untitled] = view.document.querySelector('#saved-results').children;
+  assert.equal(titled.querySelectorAll('.result-title')[0].textContent, '夏の記録');
+  assert.equal(titled.querySelectorAll('.url-text').length, 0);
+  assert.equal(untitled.querySelectorAll('.url-text')[0].textContent, items[1].url);
+});
+
+it('offers play, star, MP4 for HLS, and a confirmed delete on saved videos', async () => {
+  const hls = { url: 'https://media.example/a.m3u8', kind: 'hls', title: '夏の記録' };
+  const asked = [];
+  let answer = false;
+  const view = page('saved', [hls, items[0]], {}, undefined, undefined, (message) => { asked.push(message); return answer; });
+  await new Promise(setImmediate);
+  const groups = view.document.querySelector('#saved-results').querySelectorAll('.action-group');
+  assert.deepEqual(groups.map((group) => group.children.map((button) => button.textContent)),
+    [['再生', '☆', 'MP4', '削除'], ['再生', '☆', '削除']]);
+  groups[0].children[0].events.get('click')();
+  assert.equal(view.calls[0], `player ${hls.url}`);
+  groups[0].children[2].events.get('click')();
+  assert.equal(view.calls[2], hls.url);
+  view.calls.length = 0;
+  await groups[0].children[3].events.get('click')();
+  assert.deepEqual(asked, ['「夏の記録」を保存リストから削除しますか？']);
+  assert.deepEqual(view.calls, []);
+  answer = true;
+  await groups[0].children[3].events.get('click')();
+  assert.deepEqual(view.calls, [`delete ${hls.url}`]);
 });
 
 it('keeps dead saved videos visible and never calls a delete API', async () => {

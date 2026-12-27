@@ -69,18 +69,24 @@ function renderSavedVideos(items) {
     }
 
     const content = document.createElement("div");
-    const urlText = document.createElement("span");
-    urlText.className = "url-text";
-    urlText.textContent = formatUrlForDisplay(item.url);
-    urlText.title = item.url;
+    if (item.title) {
+      const titleText = document.createElement("h3");
+      titleText.className = "result-title";
+      titleText.textContent = item.title;
+      content.append(titleText);
+    } else {
+      const urlText = document.createElement("span");
+      urlText.className = "url-text";
+      urlText.textContent = formatUrlForDisplay(item.url);
+      urlText.title = item.url;
+      content.append(urlText);
+    }
 
     const meta = document.createElement("div");
     meta.className = "meta";
-    meta.append(createBadge(item.kind || "file"));
-    if (item.source) meta.append(createBadge(item.source));
     if (item.savedAt) meta.append(createBadge(`保存: ${formatSavedAt(item.savedAt)}`));
 
-    content.append(urlText, meta);
+    content.append(meta);
 
     const actions = document.createElement("div");
     actions.className = "action-group";
@@ -90,26 +96,14 @@ function renderSavedVideos(items) {
         renderSavedVideos(savedItems);
       }
     });
-    const checkButton = window.videoActions.linkControls(item, meta);
+    // Links are checked together from the button above the list, so rows only show the outcome.
+    window.videoActions.linkControls(item, meta);
 
-    const openButton = createButton(item.kind === "hls" ? "MP4" : "再生", "open-button", () => {
-      window.videoActions.openVideo(item);
-    });
-    const saveText = item.kind === "hls" ? "再生" : "保存";
-    const saveButton = createButton(saveText, "save-button", (button) => {
-      if (item.kind === "hls") {
-        window.videoActions.openVideo(item, true);
-        return;
-      }
-      window.videoUrlStorage.downloadUrl(item.url);
-      flashButton(button, "開始", saveText);
-    });
-    if (item.kind === "hls") saveButton.title = "変換せず元の形式で再生";
-    const copyButton = createButton("コピー", "copy-button", async (button) => {
-      await navigator.clipboard.writeText(item.url);
-      flashButton(button, "完了", "コピー");
+    const playButton = createButton("再生", "open-button wide-button", () => {
+      window.videoActions.openVideo(item, true);
     });
     const deleteButton = createButton("削除", "delete-button", async (button) => {
+      if (!window.confirm(`${item.title ? `「${item.title}」` : "この動画"}を保存リストから削除しますか？`)) return;
       button.disabled = true;
       try {
         await window.videoUrlStorage.deleteSavedVideo(item.url);
@@ -118,13 +112,13 @@ function renderSavedVideos(items) {
       finally { button.disabled = false; }
     });
 
+    actions.append(playButton, starButton);
     if (item.kind === "hls") {
-      actions.append(saveButton, openButton, copyButton, deleteButton);
-    } else {
-      actions.append(openButton, saveButton, copyButton, deleteButton);
+      actions.append(createButton("MP4", "mp4-button", () => {
+        window.videoActions.openVideo(item);
+      }));
     }
-    actions.prepend(starButton);
-    actions.append(checkButton);
+    actions.append(deleteButton);
     row.append(content, actions);
     savedResultsEl.appendChild(row);
   }
@@ -164,13 +158,6 @@ function createButton(text, className, onClick) {
   button.textContent = text;
   button.addEventListener("click", () => onClick(button));
   return button;
-}
-
-function flashButton(button, doneText, originalText) {
-  button.textContent = doneText;
-  setTimeout(() => {
-    button.textContent = originalText;
-  }, 1200);
 }
 
 function formatSavedAt(value) {

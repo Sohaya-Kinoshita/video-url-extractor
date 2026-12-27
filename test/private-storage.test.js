@@ -102,6 +102,23 @@ it('persists shared bookmarks, deduplicates and paginates tied timestamps withou
   assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM saved_videos').get().n, 74);
 });
 
+it('saves video titles, keeps them on untitled re-saves, and deletes them with the video', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const url = 'https://media.example/a.mp4';
+  const titles = async () => (await (await f.request('/api/saved')).json()).items.map((item) => item.title);
+  await f.request('/api/import', 'POST', { items: [{ url, savedAt: '2026-01-01T00:00:00.000Z' }] });
+  assert.deepEqual(await titles(), ['']);
+  assert.equal((await (await f.request('/api/saved', 'POST', { url, title: ' 夏の\n記録 ' })).json()).item.title, '夏の 記録');
+  await f.request('/api/saved', 'POST', { url });
+  assert.deepEqual(await titles(), ['夏の 記録']);
+  await f.request('/api/saved', 'PATCH', { url, starred: true });
+  assert.equal((await (await f.request('/api/saved?starred=1')).json()).items[0].title, '夏の 記録');
+  await f.request('/api/saved', 'DELETE', { url });
+  await f.request('/api/saved', 'POST', { url });
+  assert.deepEqual(await titles(), ['']);
+});
+
 it('rejects unsafe URLs and invalid imports without partially saving data', async (t) => {
   const f = await fixture(t);
   await f.login();

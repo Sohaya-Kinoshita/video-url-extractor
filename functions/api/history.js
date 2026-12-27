@@ -1,4 +1,4 @@
-import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
+import { bodyJson, cleanTitle, fail, json, webUrl } from '../../src/private-storage.js';
 import { deleteExploration, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
@@ -105,7 +105,7 @@ export async function onRequestPost({ request, env }) {
     const displayIndex = Number.isSafeInteger(body.displayIndex) && body.displayIndex >= 0 && body.displayIndex < 2147483647
       ? body.displayIndex : null;
     const kind = ['embed', 'hls'].includes(body.kind) ? body.kind : 'file';
-    const title = typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    const title = cleanTitle(body.title);
     const openedAt = new Date().toISOString();
     await ensureHistoryDetails(env.DB);
     // A legacy row represents at least one previous open. Preserve that count on upgrade.

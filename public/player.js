@@ -15,25 +15,29 @@
     const message = document.createElement('p');
     message.className = 'status error';
     message.setAttribute('role', 'status');
-    const external = document.createElement('a');
-    external.className = 'download-link';
-    external.textContent = '別タブで開く';
-    external.target = '_blank';
-    external.rel = 'noopener noreferrer';
-    external.addEventListener('click', () => video.pause());
     const close = document.createElement('button');
     close.type = 'button';
-    close.className = 'primary-button';
+    close.className = 'primary-button player-close';
     close.textContent = '閉じる';
     close.addEventListener('click', () => dialog.close());
-    const actions = document.createElement('div');
-    actions.className = 'player-actions';
-    actions.append(external, close);
-    dialog.append(title, video, message, actions);
+    dialog.append(title, video, message, close);
     document.body.append(dialog);
 
+    // The backdrop belongs to the dialog element, so only the position tells it from the padding.
+    const isOutside = (event) => {
+      const box = dialog.getBoundingClientRect();
+      return event.target === dialog && (event.clientX < box.left || event.clientX > box.right
+        || event.clientY < box.top || event.clientY > box.bottom);
+    };
+    // A drag that starts on the video controls and ends outside must not close the player.
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (event) => { pressedOutside = isOutside(event); });
+    dialog.addEventListener('click', (event) => {
+      if (pressedOutside && isOutside(event)) dialog.close();
+    });
+
     video.addEventListener('error', () => {
-      if (dialog.open && video.hasAttribute('src')) message.textContent = 'この画面では再生できませんでした。「別タブで開く」をお試しください。';
+      if (dialog.open && video.hasAttribute('src')) message.textContent = 'この画面では再生できませんでした。';
     });
     video.addEventListener('playing', () => { message.textContent = ''; });
     dialog.addEventListener('close', () => {
@@ -42,7 +46,7 @@
       video.load();
       if (history.state?.player) history.back();
     });
-    return { dialog, video, title, message, external };
+    return { dialog, video, title, message };
   }
 
   function canPlay(url) {
@@ -54,7 +58,6 @@
     player ??= create();
     player.title.textContent = item.title || '';
     player.message.textContent = '';
-    player.external.href = item.url;
     player.video.src = item.url;
     if (player.dialog.open) return;
     // The browser's back button then closes the player instead of leaving the page.

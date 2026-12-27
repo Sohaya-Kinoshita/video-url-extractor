@@ -67,6 +67,10 @@ export function webUrl(value, optional = false) {
   return value;
 }
 
+export function cleanTitle(value) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+}
+
 export function video(item, importing = false) {
   if (!item || typeof item !== 'object') fail('保存データが正しくありません。');
   const time = importing && item.savedAt ? new Date(item.savedAt) : new Date();
@@ -89,7 +93,7 @@ export function saveStatement(db, item) {
 }
 
 export function savedItem(row) {
-  return { url: row.url, kind: row.kind, source: row.source, sourcePage: row.source_page, thumbnailUrl: row.thumbnail_url, savedAt: row.saved_at,
+  return { url: row.url, title: row.title || '', kind: row.kind, source: row.source, sourcePage: row.source_page, thumbnailUrl: row.thumbnail_url, savedAt: row.saved_at,
     starred: !!row.starred, linkCheck: row.link_checked_at ? { status: row.link_status, httpStatus: row.link_http_status,
       message: row.link_message, checkedAt: row.link_checked_at } : null };
 }

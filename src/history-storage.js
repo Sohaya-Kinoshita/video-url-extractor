@@ -25,6 +25,9 @@ const historySchema = {
   exploration_unreachable: `CREATE TABLE IF NOT EXISTS exploration_unreachable (
     input_url TEXT PRIMARY KEY, days INTEGER NOT NULL, last_day TEXT NOT NULL
   )`,
+  saved_video_titles: `CREATE TABLE IF NOT EXISTS saved_video_titles (
+    url TEXT PRIMARY KEY, title TEXT NOT NULL
+  )`,
 };
 
 export async function ensureHistoryDetails(db) {

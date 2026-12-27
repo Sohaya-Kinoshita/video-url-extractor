@@ -5,11 +5,12 @@ const historySort = document.querySelector('#history-sort');
 const starredFilter = document.querySelector('#history-starred');
 const hiddenFilter = document.querySelector('#history-hidden');
 const historyView = new URLSearchParams(location.search).get('view') === 'opened' ? 'opened' : 'pages';
+const historyNoun = historyView === 'opened' ? '動画' : 'ページ';
 let historyCursor = null;
 let historyItems = [];
 let latestLoad = 0;
 let hiddenCount = 0;
-let movedPages = { deleted: 0, hidden: 0, shown: 0 };
+let movedItems = { deleted: 0, hidden: 0, shown: 0 };
 
 async function loadHistory(reset = false) {
   const requestId = ++latestLoad;
@@ -24,12 +25,12 @@ async function loadHistory(reset = false) {
     if (!reset && historyCursor) params.set('cursor', historyCursor);
     if (historySort.value === 'display') params.set('order', 'display');
     if (historyView === 'opened') params.set('view', 'opened');
-    else if (starredFilter.checked) params.set('starred', '1');
+    if (starredFilter.checked) params.set('starred', '1');
     else if (hiddenFilter.checked) params.set('hidden', '1');
     const data = await window.videoUrlStorage.api(`/api/history?${params}`);
     if (requestId !== latestLoad) return;
     historyItems = reset ? data.items : [...historyItems, ...data.items];
-    if (historyView === 'pages') showHiddenCount(data.hiddenCount);
+    showHiddenCount(data.hiddenCount);
     renderHistory();
     historyCursor = data.cursor;
     historyMore.hidden = !historyCursor;
@@ -50,7 +51,7 @@ async function loadHistory(reset = false) {
 
 function showHiddenCount(count) {
   hiddenCount = count;
-  document.querySelector('#history-hidden-label').textContent = `非表示のページ（${count}件）`;
+  document.querySelector('#history-hidden-label').textContent = `非表示の${historyNoun}（${count}件）`;
   document.querySelector('#history-hidden-tools').hidden = !count && !hiddenFilter.checked;
 }
 
@@ -59,10 +60,10 @@ function renderHistory() {
   historyResults.className = 'results';
   if (!historyItems.length) {
     historyResults.className = 'results empty';
-    const message = historyView === 'opened' ? '開いた動画はまだありません。'
-      : starredFilter.checked ? '★付きの解析リンクはありません。'
-        : hiddenFilter.checked ? '非表示のページはありません。'
-        : hiddenCount ? '表示できるページはありません。「非表示のページ」で確認できます。' : '抽出履歴はまだありません。';
+    const message = starredFilter.checked ? (historyView === 'opened' ? '★付きの動画はありません。' : '★付きの解析リンクはありません。')
+      : hiddenFilter.checked ? `非表示の${historyNoun}はありません。`
+        : hiddenCount ? `表示できる${historyNoun}はありません。「非表示の${historyNoun}」で確認できます。`
+          : historyView === 'opened' ? '開いた動画はまだありません。' : '抽出履歴はまだありません。';
     historyResults.append(textElement('p', '', message));
     return;
   }
@@ -77,52 +78,67 @@ function createPageRow(item) {
   if (thumbnail) row.append(thumbnail);
   else row.classList.add('result-item--without-thumbnail');
   const content = describePage(item.title, item.pageUrl || item.inputUrl);
+  // Untitled pages of one site can only be told apart by their path.
+  const { pathname } = new URL(item.pageUrl || item.inputUrl);
+  if (!item.title && pathname !== '/') content.append(textElement('span', 'url-text history-url', decodedPath(pathname)));
   const time = new Date(item.createdAt).toLocaleString('ja-JP');
-  content.append(textElement('p', 'meta', `探索 ${item.searchCount}回 · 最終 ${time} · 動画${item.count}件`));
+  const meta = metaLines(`探索 ${item.searchCount}回 · 動画${item.count}件`, `最終 ${time}`);
+  content.append(meta);
 
   const link = textElement('a', 'download-link open-button', '再探索');
   link.href = `/?url=${encodeURIComponent(item.inputUrl)}`;
   const star = window.videoActions.starButton(item, '/api/history', () => {
     for (const other of historyItems) if (other.inputUrl === item.inputUrl) other.starred = item.starred;
-    // Starred pages are never hidden, so a star can move a page between the lists.
-    if (hiddenFilter.checked || (item.linkCheck && item.linkCheck.status !== 'available')) {
-      loadHistory(true);
-      return;
-    }
-    if (starredFilter.checked) historyItems = historyItems.filter((other) => other.starred);
-    renderHistory();
+    applyStar(item);
   });
-  const check = window.videoActions.linkControls(item, content.querySelector('.meta'), (result, data) => applyPageCheck(item, row, data), '/api/check-page');
+  window.videoActions.linkStatus(item, meta, (result, data) => applyCheck(item, row, data), '/api/check-page');
   const actions = document.createElement('div');
   actions.className = 'action-group history-actions';
-  actions.append(star, link, check, createDeleteButton('pages', item));
+  actions.append(link, star, createDeleteButton('pages', item));
   row.append(content, actions);
   return row;
 }
 
-function applyPageCheck(item, row, data) {
+function applyStar(item) {
+  // Starred items are never hidden, so a star can move one between the lists.
+  if (hiddenFilter.checked || (item.linkCheck && item.linkCheck.status !== 'available')) {
+    loadHistory(true);
+    return;
+  }
+  if (starredFilter.checked) historyItems = historyItems.filter((other) => other.starred);
+  renderHistory();
+}
+
+function applyCheck(item, row, data) {
   const move = data.deleted ? 'deleted' : starredFilter.checked || data.hidden === hiddenFilter.checked ? ''
     : data.hidden ? 'hidden' : 'shown';
   if (move) {
-    movedPages[move] += 1;
+    movedItems[move] += 1;
     if (move === 'hidden') showHiddenCount(hiddenCount + 1);
     else if (hiddenFilter.checked) showHiddenCount(Math.max(0, hiddenCount - 1));
     historyStatus.classList.remove('error');
     historyStatus.textContent = [
-      movedPages.hidden && `見られないページを${movedPages.hidden}件非表示にしました。`,
-      movedPages.shown && `見られるようになったページを${movedPages.shown}件一覧に戻しました。`,
-      movedPages.deleted && `5日続けて見られなかったページを${movedPages.deleted}件削除しました。`,
+      movedItems.hidden && `見られない${historyNoun}を${movedItems.hidden}件非表示にしました。`,
+      movedItems.shown && `見られるようになった${historyNoun}を${movedItems.shown}件一覧に戻しました。`,
+      movedItems.deleted && `5日続けて見られなかった${historyNoun}を${movedItems.deleted}件削除しました。`,
     ].filter(Boolean).join('');
-    historyItems = historyItems.filter((other) => other.inputUrl !== item.inputUrl);
-    if (row.isConnected && historyItems.length) row.remove();
+    historyItems = historyItems.filter((other) => other !== item);
+    if (row.isConnected && historyItems.length) removeRow(row);
     else if (!historyItems.length && historyCursor) loadHistory(true);
     else renderHistory();
     return;
   }
   if (data.count === undefined) return;
   Object.assign(item, { count: data.count, title: data.title || item.title, thumbnailUrl: data.thumbnailUrl || item.thumbnailUrl });
-  // Bulk checking still holds the other rows' buttons, so replace only this row.
+  // Bulk checking still holds the other rows, so replace only this row.
   if (row.isConnected) row.replaceWith(createPageRow(item));
+}
+
+function removeRow(row) {
+  const card = row.closest('.result-item');
+  row.remove();
+  // An opened video shares its card with the others from the same page.
+  if (!card.querySelector('.history-actions')) card.remove();
 }
 
 function renderOpenedVideos() {
@@ -152,18 +168,21 @@ function createOpenedVideoRow(video) {
   const description = document.createElement('div');
   const label = textElement('strong', 'opened-video-title', video.title || fileName || url.hostname);
   label.title = video.url;
-  const address = textElement('span', 'url-text history-url', `${url.hostname}${decodedPath(url.pathname)}`);
-  address.title = video.url;
-  description.append(label, address, textElement('p', 'meta', `開いた回数 ${video.openCount}回 · 最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`));
+  const meta = metaLines(`開いた回数 ${video.openCount}回`, `最終 ${new Date(video.openedAt).toLocaleString('ja-JP')}`);
+  description.append(label, meta);
   const open = textElement('button', 'open-button', '開く');
   open.type = 'button';
   open.addEventListener('click', async () => {
     const result = await window.videoActions.openVideo(video, true);
     if (result?.ok) await loadHistory(true);
   });
+  const star = window.videoActions.starButton(video, '/api/history', () => applyStar(video),
+    { view: 'opened', sourcePage: video.sourcePage });
+  window.videoActions.linkStatus(video, meta, (result, data) => applyCheck(video, listItem, data), '/api/check-opened',
+    { sourcePage: video.sourcePage });
   const actions = document.createElement('div');
   actions.className = 'action-group history-actions';
-  actions.append(open, createDeleteButton('opened', video));
+  actions.append(open, star, createDeleteButton('opened', video));
   const thumbnail = createHistoryThumbnail(video.thumbnailUrl, () => listItem.classList.add('opened-video--without-thumbnail'));
   if (thumbnail) listItem.append(thumbnail);
   else listItem.classList.add('opened-video--without-thumbnail');
@@ -211,17 +230,16 @@ function createHistoryThumbnail(url, onError) {
 
 function describePage(title, value) {
   const description = document.createElement('div');
-  const url = new URL(value);
-  const path = url.pathname === '/' ? '' : decodedPath(url.pathname);
-  const heading = textElement('h2', 'result-title', title || url.hostname);
+  const heading = textElement('h2', 'result-title', title || new URL(value).hostname);
   heading.title = value;
   description.append(heading);
-  if (title || path) {
-    const address = textElement('span', 'url-text history-url', title ? `${url.hostname}${path}` : path);
-    address.title = value;
-    description.append(address);
-  }
   return description;
+}
+
+function metaLines(...lines) {
+  const meta = textElement('div', 'meta meta--lines', '');
+  meta.append(...lines.map((line) => textElement('span', '', line)));
+  return meta;
 }
 
 function decodedPath(path) {
@@ -239,11 +257,9 @@ document.querySelector(`[data-history-tab="${historyView}"]`).setAttribute('aria
 if (historyView === 'opened') {
   document.querySelector('#history-title').textContent = '開いた動画';
   document.title = document.title.replace('探索したページ', '開いた動画');
-  document.querySelector('#history-filters').hidden = true;
-  document.querySelector('#history-check-tools').hidden = true;
 }
 const checkPages = document.querySelector('#check-pages');
-checkPages.addEventListener('click', () => { movedPages = { deleted: 0, hidden: 0, shown: 0 }; });
+checkPages.addEventListener('click', () => { movedItems = { deleted: 0, hidden: 0, shown: 0 }; });
 window.videoActions.bulkCheck(checkPages, historyResults);
 historyMore.addEventListener('click', () => loadHistory());
 historySort.addEventListener('change', () => loadHistory(true));

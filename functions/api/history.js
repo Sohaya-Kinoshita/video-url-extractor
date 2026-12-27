@@ -1,5 +1,5 @@
 import { bodyJson, cleanTitle, fail, json, webUrl } from '../../src/private-storage.js';
-import { deleteExploration, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
+import { deleteExploration, deleteOpenedVideo, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -24,8 +24,14 @@ function readCursor(cursor, types) {
   return values;
 }
 
-// Pages whose videos could not be viewed at the last check stay out of the list unless they are starred.
+// Pages and opened videos that could not be viewed at the last check stay out of the list unless they are starred.
 const HIDDEN = "(f.url IS NULL AND c.status IS NOT NULL AND c.status <> 'available')";
+
+function storedCheck(row) {
+  return row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
+    message: row.check_message, checkedAt: row.checked_at,
+    ...(row.check_status !== 'available' ? { unreachableDays: row.unreachable_days || 1 } : {}) } : null;
+}
 
 async function readExplorations(db, params) {
   const displayOrder = params.get('order') === 'display';
@@ -61,9 +67,7 @@ async function readExplorations(db, params) {
   const items = results.slice(0, 50).map((row) => ({ inputUrl: row.input_url, pageUrl: row.page_url, title: row.title || '',
     count: row.result_count, searchCount: row.total_search_count, thumbnailUrl: row.preview,
     scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url,
-    linkCheck: row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
-      message: row.check_message, checkedAt: row.checked_at,
-      ...(row.check_status !== 'available' ? { unreachableDays: row.unreachable_days || 1 } : {}) } : null }));
+    linkCheck: storedCheck(row) }));
   const last = results[49];
   const { hidden } = await db.prepare(`SELECT COUNT(*) AS hidden FROM exploration_checks c
     LEFT JOIN analysis_favorites f ON f.url = c.input_url
@@ -75,25 +79,38 @@ async function readExplorations(db, params) {
 async function readOpenedVideos(db, params) {
   const displayOrder = params.get('order') === 'display';
   const values = readCursor(params.get('cursor'), displayOrder ? ['number', 'number', 'number'] : ['string', 'number']);
+  const conditions = [
+    params.get('starred') === '1' ? 'starred = 1' : params.get('hidden') === '1' ? 'hidden = 1' : 'hidden = 0',
+    values && (displayOrder ? '(source_order, display_position, id) > (?, ?, ?)' : '(opened_at, id) < (?, ?)'),
+  ].filter(Boolean);
   const statement = db.prepare(`WITH videos AS (
     SELECT o.*, t.title AS page_title, COALESCE(d.open_count, 1) AS open_count,
       COALESCE(NULLIF(d.thumbnail_url, ''), s.thumbnail_url, '') AS thumbnail_url, d.display_index,
-      COALESCE(d.display_index, 2147483647) AS display_position,
+      COALESCE(d.display_index, 2147483647) AS display_position, f.url IS NOT NULL AS starred,
+      ${HIDDEN} AS hidden, c.status AS check_status, c.http_status AS check_http_status, c.message AS check_message,
+      c.checked_at, c.unreachable_days,
       ${displayOrder ? 'MIN(o.id) OVER (PARTITION BY o.source_page)' : '0'} AS source_order
     FROM opened_video_history o
     LEFT JOIN history_page_titles t ON t.page_url = o.source_page
     LEFT JOIN opened_video_stats d ON d.source_page = o.source_page AND d.url = o.url
     LEFT JOIN saved_videos s ON s.url = o.url
+    LEFT JOIN opened_video_favorites f ON f.source_page = o.source_page AND f.url = o.url
+    LEFT JOIN opened_video_checks c ON c.source_page = o.source_page AND c.url = o.url
   ) SELECT * FROM videos
-    ${values ? (displayOrder ? 'WHERE (source_order, display_position, id) > (?, ?, ?)' : 'WHERE (opened_at, id) < (?, ?)') : ''}
+    WHERE ${conditions.join(' AND ')}
     ORDER BY ${displayOrder ? 'source_order, display_position, id' : 'opened_at DESC, id DESC'} LIMIT 51`);
   const { results } = await (values ? statement.bind(...values) : statement).all();
   const items = results.slice(0, 50).map((row) => ({ id: row.id, url: row.url, title: row.title, kind: row.kind,
     sourcePage: row.source_page, pageTitle: row.page_title || '', openedAt: row.opened_at,
-    openCount: row.open_count, thumbnailUrl: row.thumbnail_url || inferThumbnailUrl(row.url), displayIndex: row.display_index }));
+    openCount: row.open_count, thumbnailUrl: row.thumbnail_url || inferThumbnailUrl(row.url), displayIndex: row.display_index,
+    starred: !!row.starred, linkCheck: storedCheck(row) }));
   const last = results[49];
   const next = results.length > 50 ? (displayOrder ? [last.source_order, last.display_position, last.id] : [last.opened_at, last.id]) : null;
-  return json({ items, cursor: next && JSON.stringify(next) });
+  const { hidden } = await db.prepare(`SELECT COUNT(*) AS hidden FROM opened_video_history o
+    JOIN opened_video_checks c ON c.source_page = o.source_page AND c.url = o.url
+    LEFT JOIN opened_video_favorites f ON f.source_page = o.source_page AND f.url = o.url
+    WHERE ${HIDDEN}`).first();
+  return json({ items, hiddenCount: hidden, cursor: next && JSON.stringify(next) });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -122,7 +139,9 @@ export async function onRequestPost({ request, env }) {
       WHERE excluded.opened_at >= opened_video_history.opened_at`)
       .bind(sourcePage, url, title, kind, openedAt);
     const merge = await mergeOlderSignatures(env.DB, { sourcePage, url, title });
-    await env.DB.batch([stats, opened, ...merge]);
+    // Opening a video again shows it in the list until the next check.
+    const reopened = env.DB.prepare('DELETE FROM opened_video_checks WHERE source_page = ? AND url = ?').bind(sourcePage, url);
+    await env.DB.batch([stats, opened, reopened, ...merge]);
     return json({ ok: true });
   } catch (error) {
     return json({ error: error.status ? error.message : '開いた動画を履歴に保存できませんでした。' }, error.status || 503);
@@ -131,10 +150,19 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestPatch({ request, env }) {
   try {
-    const { url, starred } = await bodyJson(request);
+    const { url, starred, view, sourcePage: page } = await bodyJson(request);
     webUrl(url);
     if (typeof starred !== 'boolean') fail('★の指定が正しくありません。');
     await ensureHistoryDetails(env.DB);
+    if (view === 'opened') {
+      const sourcePage = webUrl(page, true);
+      if (!await env.DB.prepare('SELECT 1 FROM opened_video_history WHERE source_page = ? AND url = ?').bind(sourcePage, url).first()) {
+        fail('開いた動画が見つかりません。', 404);
+      }
+      await env.DB.prepare(starred ? 'INSERT OR IGNORE INTO opened_video_favorites (source_page, url) VALUES (?, ?)'
+        : 'DELETE FROM opened_video_favorites WHERE source_page = ? AND url = ?').bind(sourcePage, url).run();
+      return json({ starred });
+    }
     if (!await env.DB.prepare(`SELECT 1 FROM exploration_totals WHERE input_url = ?
       UNION ALL SELECT 1 FROM extraction_history WHERE input_url = ? LIMIT 1`).bind(url, url).first()) {
       fail('解析リンクが見つかりません。', 404);
@@ -153,15 +181,7 @@ export async function onRequestDelete({ request, env }) {
     if (!['pages', 'opened'].includes(body.view)) fail('削除する履歴の種類が正しくありません。');
     await ensureHistoryDetails(env.DB);
     if (body.view === 'opened') {
-      const sourcePage = webUrl(body.sourcePage, true);
-      await env.DB.batch([
-        env.DB.prepare('DELETE FROM opened_video_stats WHERE source_page = ? AND url = ?').bind(sourcePage, url),
-        env.DB.prepare('DELETE FROM opened_video_history WHERE source_page = ? AND url = ?').bind(sourcePage, url),
-        env.DB.prepare(`DELETE FROM history_page_titles WHERE page_url = ?
-          AND NOT EXISTS (SELECT 1 FROM opened_video_history WHERE source_page = history_page_titles.page_url)
-          AND NOT EXISTS (SELECT 1 FROM exploration_totals e WHERE e.page_url = history_page_titles.page_url)
-          AND NOT EXISTS (SELECT 1 FROM extraction_history h WHERE h.page_url = history_page_titles.page_url)`).bind(sourcePage),
-      ]);
+      await deleteOpenedVideo(env.DB, webUrl(body.sourcePage, true), url);
     } else {
       await deleteExploration(env.DB, url);
     }

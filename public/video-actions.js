@@ -21,7 +21,7 @@
     });
   }
 
-  function starButton(item, path, onChange = () => {}) {
+  function starButton(item, path, onChange = () => {}, target = {}) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'star-button';
@@ -35,7 +35,7 @@
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
-        const data = await storage.api(path, { method: 'PATCH', body: { url: item.inputUrl || item.url, starred: !item.starred } });
+        const data = await storage.api(path, { method: 'PATCH', body: { ...target, url: item.inputUrl || item.url, starred: !item.starred } });
         item.starred = data.starred;
         refresh();
         onChange(item);
@@ -48,7 +48,7 @@
     return button;
   }
 
-  function linkControls(item, meta, onCheck = () => {}, path = '/api/check-link') {
+  function linkStatus(item, meta, onCheck = () => {}, path = '/api/check-link', target = {}) {
     const badge = document.createElement('span');
     badge.setAttribute('role', 'status');
     meta.append(badge);
@@ -59,27 +59,20 @@
       badge.title = check?.message || 'リンクはまだ確認していません。';
     }
     refresh(item.linkCheck);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'check-link-button';
-    button.textContent = 'リンク確認';
-    button.checkLink = async () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      button.textContent = '確認中…';
+    let checking = false;
+    badge.checkLink = async () => {
+      if (checking) return;
+      checking = true;
       try {
-        const data = await storage.api(path, { method: 'POST', body: { url: item.inputUrl || item.url } });
+        const data = await storage.api(path, { method: 'POST', body: { ...target, url: item.inputUrl || item.url } });
         item.linkCheck = data.check;
         refresh(data.check);
         onCheck(data.check, data);
       } catch (error) {
         badge.className = 'badge link-status link-status--unknown';
         badge.textContent = error.message;
-      } finally { button.disabled = false; button.textContent = 'リンク確認'; }
+      } finally { checking = false; }
     };
-    button.addEventListener('click', button.checkLink);
-    badge.checkLink = button.checkLink;
-    return button;
   }
 
   function bulkCheck(button, container) {
@@ -100,5 +93,5 @@
       } finally { button.disabled = false; button.textContent = '表示中のリンクを確認'; }
     });
   }
-  window.videoActions = { openVideo, starButton, linkControls, bulkCheck };
+  window.videoActions = { openVideo, starButton, linkStatus, bulkCheck };
 })();

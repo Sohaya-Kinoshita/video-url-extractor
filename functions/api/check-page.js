@@ -1,9 +1,7 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
 import { createExtractionFetch, validatePageUrl } from '../../src/extractor.js';
 import { checkPage, pageDetails } from '../../src/explore.js';
-import { countUnreachableDays, deleteExploration, findExploration, recordExploration, recordPageCheck } from '../../src/history-storage.js';
-
-const UNREACHABLE_DAYS_LIMIT = 5;
+import { UNREACHABLE_DAYS_LIMIT, countUnreachableDays, deleteExploration, findExploration, recordExploration, recordPageCheck } from '../../src/history-storage.js';
 
 export async function onRequestPost({ request, env }) {
   try {

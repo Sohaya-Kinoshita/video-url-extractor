@@ -29,7 +29,8 @@ async function prefix(response) {
   return bytes.subarray(0, length);
 }
 
-export async function checkVideoLink(value, fetchImpl = fetch) {
+// An embedded player is a page of its own, so any successful response counts for it.
+export async function checkVideoLink(value, fetchImpl = fetch, { embed = false } = {}) {
   let target = publicUrl(value);
   const signal = AbortSignal.timeout(10000);
   const result = (status, message, httpStatus = null) => ({ status, message, httpStatus, checkedAt: new Date().toISOString() });
@@ -49,6 +50,10 @@ export async function checkVideoLink(value, fetchImpl = fetch) {
         return [404, 410].includes(response.status)
           ? result('dead', '動画が見つかりません。', response.status)
           : result('unknown', 'アクセス制限または配信元のエラーで確認できません。', response.status);
+      }
+      if (embed) {
+        await response.body?.cancel();
+        return result('available', '再生ページの応答を確認しました。', response.status);
       }
       const bytes = await prefix(response);
       const text = new TextDecoder().decode(bytes).trimStart();

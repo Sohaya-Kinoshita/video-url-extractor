@@ -475,6 +475,12 @@ button:disabled,
   font-size: 0.8125rem;
 }
 
+.meta--lines {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
 .link-status--available {
   border-color: #345744;
   background: #142820;
@@ -511,11 +517,18 @@ button:disabled,
   flex-basis: 100%;
 }
 
-/* History rows have few enough actions to share one line. */
+.history-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .history-actions > * {
-  flex: 1 1 auto;
   padding-inline: 4px;
   font-size: 0.8125rem;
+}
+
+.history-actions .open-button {
+  grid-column: span 2;
 }
 
 .open-button {
@@ -721,6 +734,33 @@ button:disabled,
   flex: 1 1 175px;
 }
 
+.to-top {
+  position: fixed;
+  z-index: 1;
+  right: max(var(--gutter), env(safe-area-inset-right), calc((100vw - 872px) / 2 + var(--gutter)));
+  bottom: calc(env(safe-area-inset-bottom) + 16px);
+  width: 48px;
+  height: 48px;
+  border-color: var(--input-border);
+  border-radius: 50%;
+  padding: 0;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 50%);
+}
+
+.to-top::before {
+  width: 11px;
+  height: 11px;
+  border-top: 2px solid currentColor;
+  border-left: 2px solid currentColor;
+  content: "";
+  transform: translateY(3px) rotate(45deg);
+}
+
+/* Keeps the button from covering the log out button at the end of the page. */
+.app-shell--with-tabs .page-footer {
+  padding-right: 60px;
+}
+
 @media (hover: hover) {
   button:hover:not(:disabled),
   .download-link:hover,
@@ -776,6 +816,10 @@ button:disabled,
   .site-header {
     min-height: 0;
     border-bottom: 0;
+  }
+
+  .to-top {
+    bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 12px);
   }
 
   .site-tabs {

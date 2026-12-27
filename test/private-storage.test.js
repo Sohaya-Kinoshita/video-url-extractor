@@ -8,6 +8,7 @@ import { onRequest as saved } from '../functions/api/saved.js';
 import { onRequestPost as importSaved } from '../functions/api/import.js';
 import { onRequestGet as historyGet, onRequestPatch as historyPatch, onRequestPost as historyPost, onRequestDelete as historyDelete } from '../functions/api/history.js';
 import { onRequestPost as checkLink } from '../functions/api/check-link.js';
+import { onRequestPost as checkOpened } from '../functions/api/check-opened.js';
 import { onRequestPost as checkPage } from '../functions/api/check-page.js';
 import { onRequestPost as extract } from '../functions/api/extract.js';
 
@@ -23,7 +24,7 @@ async function fixture(t) {
     const req = new Request(origin + path, { method,
       headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...extra },
       body: body === undefined ? undefined : JSON.stringify(body) });
-    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': historyHandlers[method], '/api/check-link': checkLink, '/api/check-page': checkPage, '/api/extract': extract }[new URL(req.url).pathname];
+    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': historyHandlers[method], '/api/check-link': checkLink, '/api/check-page': checkPage, '/api/check-opened': checkOpened, '/api/extract': extract }[new URL(req.url).pathname];
     const context = { request: req, env, next: () => handler ? handler(context) : new Response('private page') };
     return middleware(context);
   }
@@ -221,6 +222,44 @@ it('counts opens per page, keeps thumbnails, and can delete an opened URL indepe
   assert.equal((await (await f.request('/api/saved')).json()).items[0].url, url);
 });
 
+it('stars opened videos per page, keeps stars across new signatures, and filters without gaps', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const sourcePage = 'https://page.example/d/1';
+  const signed = (n) => `https://media.example/a.mp4?token=${n}`;
+  const star = (url, starred, page = sourcePage) => f.request('/api/history', 'PATCH', { view: 'opened', url, sourcePage: page, starred });
+  const list = async (query = '') => (await f.request(`/api/history?view=opened${query}`)).json();
+  await f.request('/api/history', 'POST', { url: signed(1), sourcePage });
+  await f.request('/api/history', 'POST', { url: signed(1), sourcePage: 'https://page.example/d/2' });
+  await f.request('/api/saved', 'POST', { url: signed(1) });
+  assert.equal((await star(signed(1), true)).status, 200);
+  assert.equal((await star(signed(1), 'yes')).status, 400);
+  assert.equal((await star('https://media.example/missing.mp4', true)).status, 404);
+  assert.deepEqual((await list('&starred=1')).items.map((item) => item.sourcePage), [sourcePage]);
+  assert.equal((await (await f.request('/api/saved')).json()).items[0].starred, false);
+  await f.request('/api/history', 'POST', { url: signed(2), sourcePage });
+  assert.deepEqual((await list('&starred=1')).items.map((item) => item.url), [signed(2)]);
+  assert.equal((await star(signed(2), false)).status, 200);
+  assert.deepEqual((await list('&starred=1')).items, []);
+  await star(signed(2), true);
+  await f.request('/api/history', 'DELETE', { view: 'opened', url: signed(2), sourcePage });
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM opened_video_favorites').get().n, 0);
+  for (let i = 0; i < 60; i++) {
+    const url = `https://media.example/${i}.mp4`;
+    await f.request('/api/history', 'POST', { url, sourcePage });
+    if (i % 12) await star(url, true);
+  }
+  for (const order of ['', '&order=display']) {
+    const first = await list(`&starred=1${order}`);
+    const second = first.cursor ? await list(`&starred=1${order}&cursor=${encodeURIComponent(first.cursor)}`) : { items: [] };
+    const all = [...first.items, ...second.items];
+    assert.equal(first.items.length, 50);
+    assert.equal(all.length, 55);
+    assert.equal(new Set(all.map((item) => item.url)).size, 55);
+    assert.ok(all.every((item) => item.starred));
+  }
+});
+
 it('merges opens whose URLs differ only by signature, but keeps distinct videos apart', async (t) => {
   const f = await fixture(t);
   await f.login();
@@ -240,7 +279,7 @@ it('merges opens whose URLs differ only by signature, but keeps distinct videos 
   let items = await list('&order=display');
   assert.equal(items.length, 2);
   assert.deepEqual({ ...items[0], id: 0, openedAt: '' }, { id: 0, url: signed('a.mp4', 3), title: 'clip', kind: 'file', sourcePage,
-    pageTitle: '', openedAt: '', openCount: 4, thumbnailUrl: 'https://media.example/a.jpg', displayIndex: 3 });
+    pageTitle: '', openedAt: '', openCount: 4, thumbnailUrl: 'https://media.example/a.jpg', displayIndex: 3, starred: false, linkCheck: null });
   assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM opened_video_stats').get().n, 2);
 
   await open(signed('b.mp4', 1));
@@ -390,6 +429,62 @@ it('deletes a page that cannot be viewed on five separate days in a row, countin
   const failed = await f.request('/api/extract', 'POST', { url });
   assert.equal(failed.status, 502);
   assert.match((await failed.json()).error, /証明書/);
+});
+
+it('hides opened videos that cannot be viewed and deletes them after five separate days, except starred ones', async (t) => {
+  const f = await fixture(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T01:00:00Z') });
+  assert.equal((await f.request('/api/check-opened', 'POST', { url: 'https://media.example/a.mp4' })).status, 401);
+  await f.login();
+  const sourcePage = 'https://page.example/watch';
+  const video = (name) => `https://media.example/${name}.mp4`;
+  const embed = 'https://player.example/embed/1';
+  for (const name of ['ok', 'gone', 'star', 'expired']) await f.request('/api/history', 'POST', { url: video(name), sourcePage });
+  await f.request('/api/history', 'POST', { url: embed, sourcePage, kind: 'embed' });
+  await f.request('/api/history', 'PATCH', { view: 'opened', url: video('star'), sourcePage, starred: true });
+  await f.request('/api/saved', 'POST', { url: video('gone') });
+  let recovered = false;
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const { href } = new URL(input);
+    if (href === embed) return new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } });
+    if (href === video('ok') || recovered) return new Response('media', { headers: { 'Content-Type': 'video/mp4' } });
+    return new Response('', { status: href === video('expired') ? 403 : 404 });
+  });
+  const check = async (url, time) => {
+    if (time) t.mock.timers.setTime(Date.parse(time));
+    const data = await (await f.request('/api/check-opened', 'POST', { url, sourcePage })).json();
+    return [data.check.status, data.check.unreachableDays, data.hidden, data.deleted];
+  };
+  const list = async (query = '') => {
+    const data = await (await f.request(`/api/history?view=opened${query}`)).json();
+    return { urls: data.items.map((item) => item.url).sort(), hidden: data.hiddenCount };
+  };
+  assert.deepEqual(await check(video('ok')), ['available', undefined, false, false]);
+  assert.deepEqual(await check(embed), ['available', undefined, false, false]);
+  assert.deepEqual(await check(video('gone')), ['dead', 1, true, false]);
+  assert.deepEqual(await check(video('expired')), ['unknown', 1, true, false]);
+  assert.deepEqual(await check(video('star')), ['dead', 1, false, false]);
+  assert.deepEqual(await list(), { urls: [video('ok'), video('star'), embed].sort(), hidden: 2 });
+  assert.deepEqual((await list('&hidden=1')).urls, [video('expired'), video('gone')]);
+  // The same day in Japan counts once.
+  assert.deepEqual(await check(video('gone'), '2026-12-27T14:59:00Z'), ['dead', 1, true, false]);
+  assert.deepEqual(await check(video('gone'), '2026-12-27T15:01:00Z'), ['dead', 2, true, false]);
+  // Viewing it again starts the count over, and so does opening it.
+  recovered = true;
+  assert.deepEqual(await check(video('gone')), ['available', undefined, false, false]);
+  recovered = false;
+  await f.request('/api/history', 'POST', { url: video('expired'), sourcePage });
+  assert.equal((await list()).hidden, 0);
+  for (let day = 1; day <= 5; day++) {
+    const time = `2027-01-0${day}T01:00:00Z`;
+    assert.deepEqual(await check(video('gone'), time), ['dead', day, day < 5, day === 5]);
+    assert.equal((await check(video('star'), time))[3], false);
+  }
+  assert.deepEqual(await list(), { urls: [video('expired'), video('ok'), video('star'), embed].sort(), hidden: 0 });
+  assert.equal(f.env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM opened_video_checks WHERE url = ?').get(video('gone')).n, 0);
+  assert.equal((await (await f.request('/api/saved')).json()).items[0].url, video('gone'));
+  assert.equal((await f.request('/api/check-opened', 'POST', { url: video('gone'), sourcePage })).status, 404);
+  assert.equal((await f.request('/api/check-opened', 'POST', { url: video('ok'), sourcePage }, { Origin: 'https://other.example' })).status, 403);
 });
 
 it('does not treat provider API failures as a page without videos', async (t) => {

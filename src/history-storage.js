@@ -1,5 +1,7 @@
 const readyDatabases = new WeakSet();
 
+export const UNREACHABLE_DAYS_LIMIT = 5;
+
 const historySchema = {
   history_page_titles: `CREATE TABLE IF NOT EXISTS history_page_titles (
     page_url TEXT PRIMARY KEY, title TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -18,6 +20,13 @@ const historySchema = {
   opened_video_stats: `CREATE TABLE IF NOT EXISTS opened_video_stats (
     source_page TEXT NOT NULL, url TEXT NOT NULL, open_count INTEGER NOT NULL,
     thumbnail_url TEXT NOT NULL, display_index INTEGER, PRIMARY KEY (source_page, url)
+  )`,
+  opened_video_favorites: `CREATE TABLE IF NOT EXISTS opened_video_favorites (
+    source_page TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY (source_page, url)
+  )`,
+  opened_video_checks: `CREATE TABLE IF NOT EXISTS opened_video_checks (
+    source_page TEXT NOT NULL, url TEXT NOT NULL, status TEXT NOT NULL, http_status INTEGER, message TEXT NOT NULL,
+    checked_at TEXT NOT NULL, unreachable_days INTEGER NOT NULL, last_day TEXT NOT NULL, PRIMARY KEY (source_page, url)
   )`,
   exploration_checks: `CREATE TABLE IF NOT EXISTS exploration_checks (
     input_url TEXT PRIMARY KEY, status TEXT NOT NULL, http_status INTEGER, message TEXT NOT NULL, checked_at TEXT NOT NULL
@@ -115,6 +124,10 @@ export async function mergeOlderSignatures(db, { sourcePage, url, title }) {
         display_index = COALESCE(opened_video_stats.display_index, excluded.display_index)`)
       .bind(sourcePage, url, row.id, row.source_page, row.url),
     db.prepare('DELETE FROM opened_video_stats WHERE source_page = ? AND url = ?').bind(row.source_page, row.url),
+    db.prepare(`INSERT OR IGNORE INTO opened_video_favorites (source_page, url)
+      SELECT ?, ? FROM opened_video_favorites WHERE source_page = ? AND url = ?`).bind(sourcePage, url, row.source_page, row.url),
+    db.prepare('DELETE FROM opened_video_favorites WHERE source_page = ? AND url = ?').bind(row.source_page, row.url),
+    db.prepare('DELETE FROM opened_video_checks WHERE source_page = ? AND url = ?').bind(row.source_page, row.url),
     db.prepare('DELETE FROM opened_video_history WHERE id = ? AND source_page = ? AND url = ?').bind(row.id, row.source_page, row.url),
     // Keep the earliest id so the page keeps its place in display order.
     db.prepare(`UPDATE opened_video_history SET title = COALESCE(NULLIF(title, ''), ?), id = MIN(id, ?)
@@ -162,6 +175,38 @@ export async function countUnreachableDays(db, url, check) {
   const days = previous.last_day === today ? previous.days : previous.days + 1;
   await setUnreachableDays(db, url, days, today).run();
   return days;
+}
+
+export async function findOpenedVideo(db, sourcePage, url) {
+  await ensureHistoryDetails(db);
+  const row = await db.prepare(`SELECT kind, EXISTS (SELECT 1 FROM opened_video_favorites f
+      WHERE f.source_page = o.source_page AND f.url = o.url) AS starred
+    FROM opened_video_history o WHERE source_page = ? AND url = ?`).bind(sourcePage, url).first();
+  return row && { kind: row.kind, starred: !!row.starred };
+}
+
+// Returns the separate days (Japan time) in a row on which the video could not be viewed.
+export async function recordOpenedVideoCheck(db, sourcePage, url, check) {
+  const today = japaneseDay(check.checkedAt);
+  const previous = await db.prepare('SELECT unreachable_days, last_day FROM opened_video_checks WHERE source_page = ? AND url = ?')
+    .bind(sourcePage, url).first();
+  const days = check.status === 'available' ? 0
+    : previous?.unreachable_days ? previous.unreachable_days + (previous.last_day === today ? 0 : 1) : 1;
+  await db.prepare(`INSERT OR REPLACE INTO opened_video_checks
+    (source_page, url, status, http_status, message, checked_at, unreachable_days, last_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(sourcePage, url, check.status, check.httpStatus ?? null, check.message, check.checkedAt, days, today).run();
+  return days;
+}
+
+export async function deleteOpenedVideo(db, sourcePage, url) {
+  await db.batch([
+    ...['opened_video_stats', 'opened_video_favorites', 'opened_video_checks', 'opened_video_history'].map((table) =>
+      db.prepare(`DELETE FROM ${table} WHERE source_page = ? AND url = ?`).bind(sourcePage, url)),
+    db.prepare(`DELETE FROM history_page_titles WHERE page_url = ?
+      AND NOT EXISTS (SELECT 1 FROM opened_video_history WHERE source_page = history_page_titles.page_url)
+      AND NOT EXISTS (SELECT 1 FROM exploration_totals e WHERE e.page_url = history_page_titles.page_url)
+      AND NOT EXISTS (SELECT 1 FROM extraction_history h WHERE h.page_url = history_page_titles.page_url)`).bind(sourcePage),
+  ]);
 }
 
 export async function recordPageCheck(db, url, check) {

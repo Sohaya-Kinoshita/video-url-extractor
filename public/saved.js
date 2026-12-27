@@ -97,7 +97,7 @@ function renderSavedVideos(items) {
       }
     });
     // Links are checked together from the button above the list, so rows only show the outcome.
-    window.videoActions.linkControls(item, meta);
+    window.videoActions.linkStatus(item, meta);
 
     const playButton = createButton("再生", "open-button wide-button", () => {
       window.videoActions.openVideo(item, true);

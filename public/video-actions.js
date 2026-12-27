@@ -46,12 +46,12 @@
     return button;
   }
 
-  function linkControls(item, meta, onCheck = () => {}) {
+  function linkControls(item, meta, onCheck = () => {}, path = '/api/check-link') {
     const badge = document.createElement('span');
     badge.setAttribute('role', 'status');
     meta.append(badge);
     function refresh(check) {
-      const labels = { available: '有効', dead: 'リンク切れ', unknown: '判定不可' };
+      const labels = { available: '有効', dead: 'リンク切れ', empty: '動画なし', unknown: '判定不可' };
       badge.className = `badge link-status link-status--${check?.status || 'unchecked'}`;
       badge.textContent = check ? `${labels[check.status] || '判定不可'}${check.httpStatus ? ` (HTTP ${check.httpStatus})` : ''} · ${new Date(check.checkedAt).toLocaleString('ja-JP')}` : '未確認';
       badge.title = check?.message || '「リンク確認」で現在の状態を確認できます。';
@@ -66,10 +66,10 @@
       button.disabled = true;
       button.textContent = '確認中…';
       try {
-        const { check } = await storage.api('/api/check-link', { method: 'POST', body: { url: item.url } });
-        item.linkCheck = check;
-        refresh(check);
-        onCheck(check);
+        const data = await storage.api(path, { method: 'POST', body: { url: item.inputUrl || item.url } });
+        item.linkCheck = data.check;
+        refresh(data.check);
+        onCheck(data.check, data);
       } catch (error) {
         badge.className = 'badge link-status link-status--unknown';
         badge.textContent = error.message;

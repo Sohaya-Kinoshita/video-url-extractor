@@ -1,5 +1,5 @@
 import { bodyJson, fail, json, webUrl } from '../../src/private-storage.js';
-import { ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
+import { deleteExploration, ensureHistoryDetails, inferThumbnailUrl, mergeOlderSignatures } from '../../src/history-storage.js';
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -44,7 +44,9 @@ async function readExplorations(db, params) {
       ROW_NUMBER() OVER (PARTITION BY input_url ORDER BY latest_at DESC, aggregated DESC, record_id DESC) AS latest_row
     FROM records
   )
-  SELECT h.*, f.url AS favorite_url, t.title FROM ranked h
+  SELECT h.*, f.url AS favorite_url, t.title, c.status AS check_status, c.http_status AS check_http_status,
+    c.message AS check_message, c.checked_at FROM ranked h
+    LEFT JOIN exploration_checks c ON c.input_url = h.input_url
     LEFT JOIN analysis_favorites f ON f.url = h.input_url
     LEFT JOIN history_page_titles t ON t.page_url = h.page_url
     WHERE h.latest_row = 1
@@ -54,7 +56,9 @@ async function readExplorations(db, params) {
   const { results } = await (values ? statement.bind(...values) : statement).all();
   const items = results.slice(0, 50).map((row) => ({ inputUrl: row.input_url, pageUrl: row.page_url, title: row.title || '',
     count: row.result_count, searchCount: row.total_search_count, thumbnailUrl: row.preview,
-    scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url }));
+    scannedPageCount: row.scanned_page_count, createdAt: row.latest_at, starred: !!row.favorite_url,
+    linkCheck: row.check_status ? { status: row.check_status, httpStatus: row.check_http_status,
+      message: row.check_message, checkedAt: row.checked_at } : null }));
   const last = results[49];
   return json({ items, cursor: results.length > 50 ? JSON.stringify([displayOrder ? last.first_search_at : last.latest_at, last.input_url]) : null });
 }
@@ -150,18 +154,7 @@ export async function onRequestDelete({ request, env }) {
           AND NOT EXISTS (SELECT 1 FROM extraction_history h WHERE h.page_url = history_page_titles.page_url)`).bind(sourcePage),
       ]);
     } else {
-      await env.DB.batch([
-        env.DB.prepare(`DELETE FROM history_page_titles WHERE page_url IN (
-            SELECT page_url FROM extraction_history WHERE input_url = ?
-            UNION SELECT page_url FROM exploration_totals WHERE input_url = ?
-          ) AND NOT EXISTS (SELECT 1 FROM opened_video_history WHERE source_page = history_page_titles.page_url)
-          AND NOT EXISTS (SELECT 1 FROM exploration_totals e WHERE e.page_url = history_page_titles.page_url AND e.input_url <> ?)
-          AND NOT EXISTS (SELECT 1 FROM extraction_history h WHERE h.page_url = history_page_titles.page_url AND h.input_url <> ?)`)
-          .bind(url, url, url, url),
-        env.DB.prepare('DELETE FROM extraction_history WHERE input_url = ?').bind(url),
-        env.DB.prepare('DELETE FROM exploration_totals WHERE input_url = ?').bind(url),
-        env.DB.prepare('DELETE FROM analysis_favorites WHERE url = ?').bind(url),
-      ]);
+      await deleteExploration(env.DB, url);
     }
     return json({ ok: true });
   } catch (error) {

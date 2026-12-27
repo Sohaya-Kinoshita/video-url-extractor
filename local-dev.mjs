@@ -11,6 +11,7 @@ import { onRequest as auth } from "./functions/api/auth.js";
 import { onRequest as saved } from "./functions/api/saved.js";
 import { onRequestGet as history, onRequestPatch as historyPatch, onRequestPost as historyPost, onRequestDelete as historyDelete } from "./functions/api/history.js";
 import { onRequestPost as checkLink } from "./functions/api/check-link.js";
+import { onRequestPost as checkPage } from "./functions/api/check-page.js";
 import { onRequestPost as importSaved } from "./functions/api/import.js";
 import { localD1 } from "./scripts/local-d1.mjs";
 
@@ -44,6 +45,7 @@ const server = createServer(async (req, res) => {
       if (requestUrl.pathname === '/api/history' && req.method === 'POST') return historyPost(context);
       if (requestUrl.pathname === '/api/history' && req.method === 'DELETE') return historyDelete(context);
       if (requestUrl.pathname === '/api/check-link' && req.method === 'POST') return checkLink(context);
+      if (requestUrl.pathname === '/api/check-page' && req.method === 'POST') return checkPage(context);
       if (requestUrl.pathname === '/api/import' && req.method === 'POST') return importSaved(context);
       if (requestUrl.pathname === '/api/extract') return req.method === 'POST' ? extractPost(context) : extractGet(context);
       if (requestUrl.pathname === '/api/download') return downloadGet(context);

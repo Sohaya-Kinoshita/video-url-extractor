@@ -8,6 +8,7 @@ import { onRequest as saved } from '../functions/api/saved.js';
 import { onRequestPost as importSaved } from '../functions/api/import.js';
 import { onRequestGet as historyGet, onRequestPatch as historyPatch, onRequestPost as historyPost, onRequestDelete as historyDelete } from '../functions/api/history.js';
 import { onRequestPost as checkLink } from '../functions/api/check-link.js';
+import { onRequestPost as checkPage } from '../functions/api/check-page.js';
 import { onRequestPost as extract } from '../functions/api/extract.js';
 
 const origin = 'https://extractor.example.com';
@@ -22,7 +23,7 @@ async function fixture(t) {
     const req = new Request(origin + path, { method,
       headers: { Origin: origin, 'Content-Type': 'application/json', Cookie: cookie, ...extra },
       body: body === undefined ? undefined : JSON.stringify(body) });
-    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': historyHandlers[method], '/api/check-link': checkLink, '/api/extract': extract }[new URL(req.url).pathname];
+    const handler = { '/api/auth': auth, '/api/saved': saved, '/api/import': importSaved, '/api/history': historyHandlers[method], '/api/check-link': checkLink, '/api/check-page': checkPage, '/api/extract': extract }[new URL(req.url).pathname];
     const context = { request: req, env, next: () => handler ? handler(context) : new Response('private page') };
     return middleware(context);
   }
@@ -265,6 +266,80 @@ it('infers missing Vidly thumbnails in both history views without replacing reco
     { headers: { 'Content-Type': 'text/html' } }));
   assert.equal((await f.request('/api/extract', 'POST', { url: sourcePage })).status, 200);
   assert.equal((await thumbnails('pages'))[sourcePage], `${folder}thumbnail.jpg`);
+});
+
+it('checks explored pages, deletes only confirmed dead or empty ones, and keeps uncertain or starred pages', async (t) => {
+  const f = await fixture(t);
+  assert.equal((await f.request('/api/check-page', 'POST', { url: 'https://site.example/watch/ok' })).status, 401);
+  await f.login();
+  const page = (name) => `https://site.example/watch/${name}`;
+  const names = ['ok', 'gone', 'empty', 'star', 'forbidden', 'offline', 'challenge', 'deadvideos', 'badlink', 'external'];
+  for (const [index, name] of names.entries()) {
+    await f.env.DB.prepare(`INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at)
+      VALUES (?,?,?,?,?)`).bind(page(name), page(name), 7, 1, `2026-01-${10 + index}T00:00:00.000Z`).run();
+  }
+  const html = (body, status = 200) => new Response(`<body>${body}</body>`, { status, headers: { 'Content-Type': 'text/html' } });
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const { href, hostname, pathname } = new URL(input);
+    if (hostname === 'blocked.example' || pathname === '/watch/linked') return html('', 403);
+    if (pathname === '/ok.mp4') return new Response('media', { headers: { 'Content-Type': 'video/mp4' } });
+    if (pathname === '/dead.mp4') return new Response('', { status: 404 });
+    if (href === page('gone')) return html('', 404);
+    if (href === page('forbidden')) return html('', 403);
+    if (href === page('offline')) throw new TypeError('offline');
+    return html({
+      ok: '<video src="https://media.example/ok.mp4" poster="https://media.example/ok.jpg"></video>',
+      challenge: '<script src="/cdn-cgi/challenge-platform/x.js"></script>',
+      deadvideos: '<video src="https://media.example/dead.mp4"></video>',
+      badlink: '<a href="/watch/linked">next</a>', external: '<a href="https://blocked.example/a">ad</a>',
+    }[pathname.split('/').at(-1)] || 'no videos');
+  });
+  const list = async () => (await (await f.request('/api/history')).json()).items;
+  const before = (await list()).map((item) => item.inputUrl);
+  assert.equal((await f.request('/api/history', 'PATCH', { url: page('star'), starred: true })).status, 200);
+  const checked = {};
+  for (const name of names) {
+    const response = await f.request('/api/check-page', 'POST', { url: page(name) });
+    assert.equal(response.status, 200, name);
+    const data = await response.json();
+    checked[name] = `${data.check.status}${data.deleted ? ' deleted' : ''}`;
+  }
+  assert.deepEqual(checked, { ok: 'available', gone: 'dead deleted', empty: 'empty deleted', star: 'empty', forbidden: 'unknown',
+    offline: 'unknown', challenge: 'unknown', deadvideos: 'empty deleted', badlink: 'unknown', external: 'empty deleted' });
+  const items = await list();
+  assert.deepEqual(items.map((item) => item.inputUrl), before.filter((url) =>
+    !['gone', 'empty', 'deadvideos', 'external'].some((name) => url === page(name))));
+  const ok = items.find((item) => item.inputUrl === page('ok'));
+  assert.deepEqual([ok.count, ok.searchCount, ok.thumbnailUrl, ok.createdAt, ok.linkCheck.status],
+    [1, 1, 'https://media.example/ok.jpg', '2026-01-10T00:00:00.000Z', 'available']);
+  assert.equal(items.find((item) => item.inputUrl === page('forbidden')).linkCheck.httpStatus, 403);
+  assert.equal((await f.request('/api/check-page', 'POST', { url: page('gone') })).status, 404);
+  assert.equal((await f.request('/api/check-page', 'POST', { url: page('ok') }, { Origin: 'https://other.example' })).status, 403);
+});
+
+it('does not treat provider API failures as a page without videos', async (t) => {
+  const f = await fixture(t);
+  await f.login();
+  const url = 'https://share.example/abc123';
+  const responses = [
+    [() => { throw new TypeError('offline'); }, 'unknown'],
+    [() => new Response('<html></html>'), 'unknown'],
+    [() => Response.json({ code: 0, data: {} }, { status: 503 }), 'unknown'],
+    [() => Response.json({ code: 500, data: null }), 'unknown'],
+    [() => Response.json({ code: 429, data: null }), 'unknown'],
+    [() => Response.json({ code: 0, data: { info: { renamed: true } } }), 'unknown'],
+    [() => Response.json({ code: 1002003004, data: null }), 'empty'],
+    [() => Response.json({ code: 0, data: null }), 'empty'],
+  ];
+  for (const [index, [respond, expected]] of responses.entries()) {
+    await f.env.DB.prepare(`INSERT INTO extraction_history (input_url,page_url,result_count,scanned_page_count,created_at)
+      VALUES (?,?,?,?,?)`).bind(url, url, 7, 1, '2026-01-01T00:00:00.000Z').run();
+    const mock = t.mock.method(globalThis, 'fetch', async (input) => String(input) === url
+      ? new Response('<div id="app"></div>', { headers: { 'Content-Type': 'text/html' } }) : respond());
+    const data = await (await f.request('/api/check-page', 'POST', { url })).json();
+    assert.deepEqual([data.check.status, data.deleted], [expected, expected === 'empty'], `response ${index}`);
+    mock.mock.restore();
+  }
 });
 
 it('persists stars and link checks across sessions, re-saves and legacy imports', async (t) => {

@@ -19,6 +19,9 @@ const historySchema = {
     source_page TEXT NOT NULL, url TEXT NOT NULL, open_count INTEGER NOT NULL,
     thumbnail_url TEXT NOT NULL, display_index INTEGER, PRIMARY KEY (source_page, url)
   )`,
+  exploration_checks: `CREATE TABLE IF NOT EXISTS exploration_checks (
+    input_url TEXT PRIMARY KEY, status TEXT NOT NULL, http_status INTEGER, message TEXT NOT NULL, checked_at TEXT NOT NULL
+  )`,
 };
 
 export async function ensureHistoryDetails(db) {
@@ -35,12 +38,12 @@ export async function ensureHistoryDetails(db) {
   readyDatabases.add(db);
 }
 
-export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnailUrl, count, scannedPageCount, time }) {
+export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnailUrl, count, scannedPageCount, time, searches = 1 }) {
   await ensureHistoryDetails(db);
   const record = db.prepare(`INSERT INTO exploration_totals
     (input_url, page_url, search_count, result_count, scanned_page_count, thumbnail_url, first_at, latest_at)
-    VALUES (?, ?, 1, ?, ?, ?, ?, ?) ON CONFLICT (input_url) DO UPDATE SET
-      search_count = exploration_totals.search_count + 1,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (input_url) DO UPDATE SET
+      search_count = exploration_totals.search_count + excluded.search_count,
       page_url = CASE WHEN excluded.latest_at >= exploration_totals.latest_at THEN excluded.page_url ELSE exploration_totals.page_url END,
       result_count = CASE WHEN excluded.latest_at >= exploration_totals.latest_at THEN excluded.result_count ELSE exploration_totals.result_count END,
       scanned_page_count = CASE WHEN excluded.latest_at >= exploration_totals.latest_at THEN excluded.scanned_page_count ELSE exploration_totals.scanned_page_count END,
@@ -48,7 +51,7 @@ export async function recordExploration(db, { inputUrl, pageUrl, title, thumbnai
         THEN COALESCE(NULLIF(excluded.thumbnail_url, ''), exploration_totals.thumbnail_url) ELSE exploration_totals.thumbnail_url END,
       first_at = MIN(exploration_totals.first_at, excluded.first_at),
       latest_at = MAX(exploration_totals.latest_at, excluded.latest_at)`)
-    .bind(inputUrl, pageUrl, count, scannedPageCount, thumbnailUrl, time, time);
+    .bind(inputUrl, pageUrl, searches, count, scannedPageCount, thumbnailUrl, time, time);
   if (!title) {
     await record.run();
     return;
@@ -115,4 +118,35 @@ export function inferThumbnailUrl(value) {
     const folder = url.pathname.match(/^\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\/(?=[^/]+\.(?:m3u8|mp4)$)/i)?.[0];
     return url.protocol === 'https:' && url.host === 'vid.vidly.me' && folder ? `${url.origin}${folder}thumbnail.jpg` : '';
   } catch { return ''; }
+}
+
+export async function findExploration(db, url) {
+  await ensureHistoryDetails(db);
+  const row = await db.prepare(`SELECT MAX(time) AS latest_at, EXISTS (SELECT 1 FROM analysis_favorites WHERE url = ?) AS starred
+    FROM (SELECT created_at AS time FROM extraction_history WHERE input_url = ?
+      UNION ALL SELECT latest_at FROM exploration_totals WHERE input_url = ?)`).bind(url, url, url).first();
+  return row?.latest_at ? { latestAt: row.latest_at, starred: !!row.starred } : null;
+}
+
+export async function recordPageCheck(db, url, check) {
+  await db.prepare(`INSERT INTO exploration_checks (input_url, status, http_status, message, checked_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (input_url) DO UPDATE SET status = excluded.status, http_status = excluded.http_status,
+      message = excluded.message, checked_at = excluded.checked_at`)
+    .bind(url, check.status, check.httpStatus ?? null, check.message, check.checkedAt).run();
+}
+
+export async function deleteExploration(db, url) {
+  await db.batch([
+    db.prepare(`DELETE FROM history_page_titles WHERE page_url IN (
+        SELECT page_url FROM extraction_history WHERE input_url = ?
+        UNION SELECT page_url FROM exploration_totals WHERE input_url = ?
+      ) AND NOT EXISTS (SELECT 1 FROM opened_video_history WHERE source_page = history_page_titles.page_url)
+      AND NOT EXISTS (SELECT 1 FROM exploration_totals e WHERE e.page_url = history_page_titles.page_url AND e.input_url <> ?)
+      AND NOT EXISTS (SELECT 1 FROM extraction_history h WHERE h.page_url = history_page_titles.page_url AND h.input_url <> ?)`)
+      .bind(url, url, url, url),
+    db.prepare('DELETE FROM extraction_history WHERE input_url = ?').bind(url),
+    db.prepare('DELETE FROM exploration_totals WHERE input_url = ?').bind(url),
+    db.prepare('DELETE FROM exploration_checks WHERE input_url = ?').bind(url),
+    db.prepare('DELETE FROM analysis_favorites WHERE url = ?').bind(url),
+  ]);
 }

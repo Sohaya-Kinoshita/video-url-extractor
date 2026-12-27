@@ -8,6 +8,7 @@ const historyView = new URLSearchParams(location.search).get('view') === 'opened
 let historyCursor = null;
 let historyItems = [];
 let latestLoad = 0;
+let deletedPages = 0;
 
 async function loadHistory(reset = false) {
   const requestId = ++latestLoad;
@@ -73,14 +74,32 @@ function createPageRow(item) {
     if (starredFilter.checked) historyItems = historyItems.filter((other) => other.starred);
     renderHistory();
   });
+  const check = window.videoActions.linkControls(item, content.querySelector('.meta'), (result, data) => applyPageCheck(item, row, data), '/api/check-page');
   const actions = document.createElement('div');
   actions.className = 'history-actions';
-  actions.append(star, link, createDeleteButton('pages', item));
+  actions.append(star, link, check, createDeleteButton('pages', item));
   const body = document.createElement('div');
   body.className = 'history-body';
   body.append(content, actions);
   row.append(body);
   return row;
+}
+
+function applyPageCheck(item, row, data) {
+  if (data.deleted) {
+    deletedPages += 1;
+    historyStatus.classList.remove('error');
+    historyStatus.textContent = `リンク切れ・動画なしのページを${deletedPages}件削除しました。`;
+    historyItems = historyItems.filter((other) => other.inputUrl !== item.inputUrl);
+    if (row.isConnected && historyItems.length) row.remove();
+    else if (!historyItems.length && historyCursor) loadHistory(true);
+    else renderHistory();
+    return;
+  }
+  if (data.count === undefined) return;
+  Object.assign(item, { count: data.count, title: data.title || item.title, thumbnailUrl: data.thumbnailUrl || item.thumbnailUrl });
+  // Bulk checking still holds the other rows' buttons, so replace only this row.
+  if (row.isConnected) row.replaceWith(createPageRow(item));
 }
 
 function renderOpenedVideos() {
@@ -221,7 +240,11 @@ if (historyView === 'opened') {
   document.querySelector('#history-title').textContent = '開いた動画';
   document.title = document.title.replace('探索したページ', '開いた動画');
   starredTools.hidden = true;
+  document.querySelector('#history-check-tools').hidden = true;
 }
+const checkPages = document.querySelector('#check-pages');
+checkPages.addEventListener('click', () => { deletedPages = 0; });
+window.videoActions.bulkCheck(checkPages, historyResults);
 historyMore.addEventListener('click', () => loadHistory());
 historySort.addEventListener('change', () => loadHistory(true));
 starredFilter.addEventListener('change', () => loadHistory(true));

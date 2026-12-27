@@ -546,7 +546,8 @@ button:disabled,
   color: #a2f0bc;
 }
 
-.link-status--dead {
+.link-status--dead,
+.link-status--empty {
   border-color: #603637;
   background: #271719;
   color: var(--danger);
